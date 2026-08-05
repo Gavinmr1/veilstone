@@ -1,0 +1,45 @@
+# Unreal-generated folders
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+
+# Generated folders inside plugins
+**/Binaries/
+**/Intermediate/
+
+# Visual Studio
+.vs/
+*.VC.db
+*.VC.opendb
+*.suo
+*.user
+*.userprefs
+
+# Generated project files
+*.sln
+*.slnx
+*.xcodeproj
+*.xcworkspace
+
+# Build output
+Build/Receipts/
+Build/BatchFiles/
+
+# Unreal crash and log output
+*.log
+crashinfo--*
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files
+*.tmp
+*.temp
+*~
+
+# Packaged game output
+Packaged/
+StagedBuilds/
