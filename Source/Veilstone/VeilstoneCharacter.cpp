@@ -8,6 +8,7 @@
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Portal/VeilstonePortalCasterComponent.h"
 #include "Veilstone.h"
 
 AVeilstoneCharacter::AVeilstoneCharacter()
@@ -32,6 +33,8 @@ AVeilstoneCharacter::AVeilstoneCharacter()
 	FirstPersonCameraComponent->bEnableFirstPersonScale = true;
 	FirstPersonCameraComponent->FirstPersonFieldOfView = 70.0f;
 	FirstPersonCameraComponent->FirstPersonScale = 0.6f;
+
+	PortalCasterComponent = CreateDefaultSubobject<UVeilstonePortalCasterComponent>(TEXT("PortalCasterComponent"));
 
 	// configure the character comps
 	GetMesh()->SetOwnerNoSee(true);
