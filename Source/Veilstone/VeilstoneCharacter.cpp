@@ -9,6 +9,7 @@
 #include "InputActionValue.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Portal/VeilstonePortalCasterComponent.h"
+#include "Portal/VeilstonePortalPreview.h"
 #include "Veilstone.h"
 
 AVeilstoneCharacter::AVeilstoneCharacter()
@@ -109,7 +110,10 @@ void AVeilstoneCharacter::CastPortal()
 		return;
 	}
 
-	PortalCasterComponent->SpawnPortalPreview(Target);
+	if (AVeilstonePortalPreview* Preview = PortalCasterComponent->SpawnPortalPreview(Target))
+	{
+		Preview->SpawnIceBlock();
+	}
 
 	UE_LOG(
 		LogVeilstone,

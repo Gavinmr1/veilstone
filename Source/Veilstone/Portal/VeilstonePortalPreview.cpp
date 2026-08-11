@@ -4,6 +4,8 @@
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Elements/Ice/VeilstoneIceBlock.h"
+#include "Engine/World.h"
 #include "Portal/VeilstonePortalCasterComponent.h"
 
 AVeilstonePortalPreview::AVeilstonePortalPreview()
@@ -41,5 +43,31 @@ void AVeilstonePortalPreview::InitializeFromTarget(const FVeilstonePortalTarget&
 		return;
 	}
 
+	StoredPortalTarget = Target;
 	SetActorLocationAndRotation(Target.Location, Target.Rotation);
+}
+
+AVeilstoneIceBlock* AVeilstonePortalPreview::SpawnIceBlock()
+{
+	UWorld* World = GetWorld();
+	if (!StoredPortalTarget.bIsValid || !IceBlockClass || !World)
+	{
+		return nullptr;
+	}
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.Owner = GetOwner();
+	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AVeilstoneIceBlock* IceBlock = World->SpawnActor<AVeilstoneIceBlock>(
+		IceBlockClass,
+		StoredPortalTarget.Location,
+		StoredPortalTarget.Rotation,
+		SpawnParameters);
+	if (IceBlock)
+	{
+		IceBlock->InitializeFromPortalTarget(StoredPortalTarget);
+	}
+
+	return IceBlock;
 }
