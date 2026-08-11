@@ -53,6 +53,10 @@ protected:
 	/** Mouse Look Input Action */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	class UInputAction* MouseLookAction;
+
+	/** Cast Portal Input Action */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Portal|Input")
+	TObjectPtr<UInputAction> CastPortalAction;
 	
 public:
 	AVeilstoneCharacter();
@@ -64,6 +68,9 @@ protected:
 
 	/** Called from Input Actions for looking input */
 	void LookInput(const FInputActionValue& Value);
+
+	/** Finds and reports a portal target for the current view. */
+	void CastPortal();
 
 	/** Handles aim inputs from either controls or UI interfaces */
 	UFUNCTION(BlueprintCallable, Category="Input")

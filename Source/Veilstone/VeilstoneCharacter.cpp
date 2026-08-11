@@ -62,6 +62,12 @@ void AVeilstoneCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 		// Looking/Aiming
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &AVeilstoneCharacter::LookInput);
 		EnhancedInputComponent->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &AVeilstoneCharacter::LookInput);
+
+		// Portal targeting
+		if (CastPortalAction)
+		{
+			EnhancedInputComponent->BindAction(CastPortalAction, ETriggerEvent::Started, this, &AVeilstoneCharacter::CastPortal);
+		}
 	}
 	else
 	{
@@ -88,6 +94,28 @@ void AVeilstoneCharacter::LookInput(const FInputActionValue& Value)
 	// pass the axis values to the aim input
 	DoAim(LookAxisVector.X, LookAxisVector.Y);
 
+}
+
+void AVeilstoneCharacter::CastPortal()
+{
+	if (!PortalCasterComponent)
+	{
+		return;
+	}
+
+	FVeilstonePortalTarget Target;
+	if (!PortalCasterComponent->FindPortalTarget(Target) || !Target.bIsValid)
+	{
+		return;
+	}
+
+	UE_LOG(
+		LogVeilstone,
+		Log,
+		TEXT("Portal target: Location=%s Normal=%s Actor=%s"),
+		*Target.Location.ToCompactString(),
+		*Target.SurfaceNormal.ToCompactString(),
+		*GetNameSafe(Target.HitActor.Get()));
 }
 
 void AVeilstoneCharacter::DoAim(float Yaw, float Pitch)
