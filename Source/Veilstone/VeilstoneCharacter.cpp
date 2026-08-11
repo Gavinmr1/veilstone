@@ -109,6 +109,8 @@ void AVeilstoneCharacter::CastPortal()
 		return;
 	}
 
+	PortalCasterComponent->SpawnPortalPreview(Target);
+
 	UE_LOG(
 		LogVeilstone,
 		Log,

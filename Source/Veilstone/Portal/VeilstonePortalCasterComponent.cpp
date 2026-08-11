@@ -8,6 +8,7 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "Math/RotationMatrix.h"
+#include "Portal/VeilstonePortalPreview.h"
 
 UVeilstonePortalCasterComponent::UVeilstonePortalCasterComponent()
 {
@@ -84,19 +85,50 @@ bool UVeilstonePortalCasterComponent::FindPortalTarget(FVeilstonePortalTarget& O
 		constexpr float PointSize = 12.0f;
 		constexpr float NormalArrowLength = 60.0f;
 		constexpr float CoordinateSystemScale = 30.0f;
-		DrawDebugPoint(World, TargetLocation, PointSize, FColor::Emerald, false, DebugDisplayDuration);
+		DrawDebugPoint(World, OutTarget.Location, PointSize, FColor::Emerald, false, DebugDisplayDuration);
 		DrawDebugDirectionalArrow(
 			World,
-			TargetLocation,
-			TargetLocation + SurfaceNormal * NormalArrowLength,
+			OutTarget.Location,
+			OutTarget.Location + OutTarget.SurfaceNormal * NormalArrowLength,
 			12.0f,
 			FColor::Cyan,
 			false,
 			DebugDisplayDuration,
 			0,
 			2.0f);
-		DrawDebugCoordinateSystem(World, TargetLocation, TargetRotation, CoordinateSystemScale, false, DebugDisplayDuration);
+		DrawDebugCoordinateSystem(
+			World,
+			OutTarget.Location,
+			OutTarget.Rotation,
+			CoordinateSystemScale,
+			false,
+			DebugDisplayDuration);
 	}
 
 	return true;
+}
+
+AVeilstonePortalPreview* UVeilstonePortalCasterComponent::SpawnPortalPreview(const FVeilstonePortalTarget& Target)
+{
+	UWorld* World = GetWorld();
+	if (!Target.bIsValid || !PortalPreviewClass || !World)
+	{
+		return nullptr;
+	}
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.Owner = GetOwner();
+	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AVeilstonePortalPreview* Preview = World->SpawnActor<AVeilstonePortalPreview>(
+		PortalPreviewClass,
+		Target.Location,
+		Target.Rotation,
+		SpawnParameters);
+	if (Preview)
+	{
+		Preview->InitializeFromTarget(Target);
+	}
+
+	return Preview;
 }
