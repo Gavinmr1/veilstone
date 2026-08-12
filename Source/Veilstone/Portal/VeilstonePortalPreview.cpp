@@ -56,7 +56,7 @@ AVeilstoneIceBlock* AVeilstonePortalPreview::SpawnIceBlock()
 	}
 
 	FActorSpawnParameters SpawnParameters;
-	SpawnParameters.Owner = GetOwner();
+	SpawnParameters.Owner = this;
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
 	AVeilstoneIceBlock* IceBlock = World->SpawnActor<AVeilstoneIceBlock>(
@@ -66,6 +66,7 @@ AVeilstoneIceBlock* AVeilstonePortalPreview::SpawnIceBlock()
 		SpawnParameters);
 	if (IceBlock)
 	{
+		IceBlock->SetPortalDimensions(PortalWidth, PortalHeight);
 		IceBlock->InitializeFromPortalTarget(StoredPortalTarget);
 	}
 

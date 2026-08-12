@@ -41,11 +41,19 @@ protected:
 
 	/** Time before the preview destroys itself. A non-positive value disables automatic destruction. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Preview", meta=(ClampMin="0.0", Units="s"))
-	float PreviewLifetime = 2.0f;
+	float PreviewLifetime = 10.0f;
 
 	/** Scale applied to the preview when play begins. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Preview")
 	FVector PreviewScale = FVector(1.0f, 1.0f, 1.0f);
+
+	/** Gameplay width available through the portal opening. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Dimensions", meta=(ClampMin="0.0", Units="cm"))
+	float PortalWidth = 300.0f;
+
+	/** Gameplay height available through the portal opening. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Dimensions", meta=(ClampMin="0.0", Units="cm"))
+	float PortalHeight = 300.0f;
 
 	/** Actor class spawned as the Ice elemental output. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Ice")

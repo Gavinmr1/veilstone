@@ -8,6 +8,7 @@
 
 class AActor;
 class AVeilstonePortalPreview;
+struct FHitResult;
 
 USTRUCT(BlueprintType)
 struct FVeilstonePortalTarget
@@ -51,6 +52,8 @@ public:
 	AVeilstonePortalPreview* SpawnPortalPreview(const FVeilstonePortalTarget& Target);
 
 private:
+	bool ResolvePortalTargetFromHit(const FHitResult& HitResult, FVeilstonePortalTarget& OutTarget) const;
+
 	/** Maximum distance to search for a portal surface. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Targeting", meta=(AllowPrivateAccess="true", ClampMin="0.0", Units="cm"))
 	float CastDistance = 3000.0f;
@@ -58,6 +61,22 @@ private:
 	/** Distance to move the target away from the hit surface. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Targeting", meta=(AllowPrivateAccess="true", Units="cm"))
 	float SurfaceOffset = 2.0f;
+
+	/** Allow a downward floor trace when a downward camera trace cannot find a practical self-lift target. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Self Lift", meta=(AllowPrivateAccess="true"))
+	bool bEnableSelfLiftFloorFallback = true;
+
+	/** Maximum distance below the pawn to search for a self-lift floor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Self Lift", meta=(AllowPrivateAccess="true", ClampMin="0.0", Units="cm"))
+	float SelfLiftMaxDownDistance = 250.0f;
+
+	/** Horizontal distance in the view direction used to position the fallback trace. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Self Lift", meta=(AllowPrivateAccess="true", ClampMin="0.0", Units="cm"))
+	float SelfLiftForwardOffset = 40.0f;
+
+	/** Maximum view-forward Z value considered generally downward. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Self Lift", meta=(AllowPrivateAccess="true", ClampMin="-1.0", ClampMax="1.0"))
+	float SelfLiftLookDownThreshold = -0.25f;
 
 	/** Actor class used to visualize a valid portal placement target. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Portal|Preview", meta=(AllowPrivateAccess="true"))
