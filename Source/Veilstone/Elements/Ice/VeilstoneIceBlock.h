@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Portal/VeilstonePortalCasterComponent.h"
-#include "TimerManager.h"
 #include "VeilstoneIceBlock.generated.h"
 
 class UPrimitiveComponent;
@@ -38,6 +37,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Elements|Ice")
 	void SetPortalDimensions(float Width, float Height);
 
+	/** Ends magical support and releases the completed Ice structure to physics. */
+	UFUNCTION(BlueprintCallable, Category="Elements|Ice|Lifecycle")
+	void OnPortalClosed();
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -66,10 +69,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Growth", meta=(ClampMin="0.0", Units="cm"))
 	float ObstacleClearance = 2.0f;
 
-	/** Time the completed ice remains stable before physics is released. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Lifecycle", meta=(ClampMin="0.0", Units="s"))
-	float SupportedLifetime = 10.0f;
-
 	/** Time between the first released impact and destruction. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Lifecycle", meta=(ClampMin="0.0", Units="s"))
 	float PostImpactLifetime = 1.5f;
@@ -95,7 +94,6 @@ private:
 	float ResolveMaximumLength(const FVeilstonePortalTarget& Target) const;
 	void UpdateGrowthGeometry(float Length);
 	void CompleteGrowth();
-	void ReleaseSupport();
 
 	UFUNCTION()
 	void HandleIceMeshHit(
@@ -112,5 +110,4 @@ private:
 	bool bIsGrowing = false;
 	bool bHasBeenReleased = false;
 	bool bCleanupStarted = false;
-	FTimerHandle SupportTimerHandle;
 };

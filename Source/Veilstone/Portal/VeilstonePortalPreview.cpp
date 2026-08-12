@@ -30,9 +30,14 @@ void AVeilstonePortalPreview::BeginPlay()
 
 	SetActorScale3D(PreviewScale);
 
-	if (PreviewLifetime > 0.0f)
+	if (PortalLifetime > 0.0f)
 	{
-		SetLifeSpan(PreviewLifetime);
+		GetWorldTimerManager().SetTimer(
+			PortalLifetimeTimerHandle,
+			this,
+			&AVeilstonePortalPreview::ClosePortal,
+			PortalLifetime,
+			false);
 	}
 }
 
@@ -66,9 +71,28 @@ AVeilstoneIceBlock* AVeilstonePortalPreview::SpawnIceBlock()
 		SpawnParameters);
 	if (IceBlock)
 	{
+		SpawnedIceBlock = IceBlock;
 		IceBlock->SetPortalDimensions(PortalWidth, PortalHeight);
 		IceBlock->InitializeFromPortalTarget(StoredPortalTarget);
 	}
 
 	return IceBlock;
+}
+
+void AVeilstonePortalPreview::ClosePortal()
+{
+	if (bHasClosed)
+	{
+		return;
+	}
+
+	bHasClosed = true;
+	GetWorldTimerManager().ClearTimer(PortalLifetimeTimerHandle);
+
+	if (AVeilstoneIceBlock* IceBlock = SpawnedIceBlock.Get())
+	{
+		IceBlock->OnPortalClosed();
+	}
+
+	Destroy();
 }

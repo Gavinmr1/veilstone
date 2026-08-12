@@ -62,7 +62,6 @@ void AVeilstoneIceBlock::InitializeFromPortalTarget(const FVeilstonePortalTarget
 	GrowthElapsedTime = 0.0f;
 	bHasBeenReleased = false;
 	bCleanupStarted = false;
-	GetWorldTimerManager().ClearTimer(SupportTimerHandle);
 
 	IceMesh->SetSimulatePhysics(false);
 	IceMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -94,6 +93,26 @@ void AVeilstoneIceBlock::SetPortalDimensions(float Width, float Height)
 {
 	IceWidth = FMath::Max(0.0f, Width);
 	IceHeight = FMath::Max(0.0f, Height);
+}
+
+void AVeilstoneIceBlock::OnPortalClosed()
+{
+	if (bHasBeenReleased)
+	{
+		return;
+	}
+
+	if (bIsGrowing)
+	{
+		CompleteGrowth();
+	}
+
+	bHasBeenReleased = true;
+	SetActorTickEnabled(false);
+	IceMesh->SetCollisionProfileName(TEXT("BlockAll"));
+	IceMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	IceMesh->SetEnableGravity(true);
+	IceMesh->SetSimulatePhysics(true);
 }
 
 EVeilstonePortalSurfaceType AVeilstoneIceBlock::ClassifySurface(const FVector& SurfaceNormal) const
@@ -195,35 +214,6 @@ void AVeilstoneIceBlock::CompleteGrowth()
 	IceMesh->SetCollisionProfileName(TEXT("BlockAll"));
 	IceMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	IceMesh->SetSimulatePhysics(false);
-
-	if (SupportedLifetime <= 0.0f)
-	{
-		ReleaseSupport();
-	}
-	else
-	{
-		GetWorldTimerManager().SetTimer(
-			SupportTimerHandle,
-			this,
-			&AVeilstoneIceBlock::ReleaseSupport,
-			SupportedLifetime,
-			false);
-	}
-}
-
-void AVeilstoneIceBlock::ReleaseSupport()
-{
-	if (bHasBeenReleased)
-	{
-		return;
-	}
-
-	bHasBeenReleased = true;
-	SetActorTickEnabled(false);
-	IceMesh->SetCollisionProfileName(TEXT("BlockAll"));
-	IceMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-	IceMesh->SetEnableGravity(true);
-	IceMesh->SetSimulatePhysics(true);
 }
 
 void AVeilstoneIceBlock::HandleIceMeshHit(

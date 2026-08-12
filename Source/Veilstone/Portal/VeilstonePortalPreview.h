@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Portal/VeilstonePortalCasterComponent.h"
+#include "TimerManager.h"
 #include "VeilstonePortalPreview.generated.h"
 
 class AVeilstoneIceBlock;
@@ -28,6 +29,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Elements|Ice")
 	AVeilstoneIceBlock* SpawnIceBlock();
 
+	/** Ends portal support for the current output and destroys the portal. */
+	UFUNCTION(BlueprintCallable, Category="Portal|Lifecycle")
+	void ClosePortal();
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -39,9 +44,13 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
 	TObjectPtr<UStaticMeshComponent> PortalMesh;
 
-	/** Time before the preview destroys itself. A non-positive value disables automatic destruction. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Preview", meta=(ClampMin="0.0", Units="s"))
-	float PreviewLifetime = 10.0f;
+	/** Time before the portal closes. A non-positive value disables automatic closing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Lifecycle", meta=(ClampMin="0.0", Units="s"))
+	float PortalLifetime = 10.0f;
+
+	/** True after portal close handling has run. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Portal|Lifecycle")
+	bool bHasClosed = false;
 
 	/** Scale applied to the preview when play begins. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Preview")
@@ -62,4 +71,9 @@ protected:
 private:
 	UPROPERTY()
 	FVeilstonePortalTarget StoredPortalTarget;
+
+	UPROPERTY()
+	TWeakObjectPtr<AVeilstoneIceBlock> SpawnedIceBlock;
+
+	FTimerHandle PortalLifetimeTimerHandle;
 };
