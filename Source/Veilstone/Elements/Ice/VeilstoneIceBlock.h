@@ -93,6 +93,22 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Impact Damage", meta=(ClampMin="0.0"))
 	float MaximumImpactDamage = 100.0f;
 
+	/** Allow sufficiently fast downward impacts to multiply the normal impact damage. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Impact Damage|Crush")
+	bool bEnableCrushBonus = true;
+
+	/** Minimum downward world-space speed required for the crush bonus. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Impact Damage|Crush", meta=(ClampMin="0.0", Units="cm/s"))
+	float CrushDownwardSpeedThreshold = 250.0f;
+
+	/** Damage multiplier at the minimum qualifying downward speed. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Impact Damage|Crush", meta=(ClampMin="1.0"))
+	float CrushDamageMultiplier = 1.5f;
+
+	/** Maximum multiplier for a fast downward crush impact. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Impact Damage|Crush", meta=(ClampMin="1.0"))
+	float MaximumCrushDamageMultiplier = 2.0f;
+
 	/** Minimum upward-facing normal Z value classified as a floor. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Platform", meta=(ClampMin="-1.0", ClampMax="1.0"))
 	float FloorNormalThreshold = 0.75f;

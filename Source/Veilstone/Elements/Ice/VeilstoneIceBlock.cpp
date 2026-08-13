@@ -6,6 +6,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Veilstone.h"
 
 AVeilstoneIceBlock::AVeilstoneIceBlock()
 {
@@ -241,10 +242,11 @@ void AVeilstoneIceBlock::HandleIceMeshHit(
 	{
 		if (AVeilstoneDamageableTarget* DamageableTarget = Cast<AVeilstoneDamageableTarget>(OtherActor))
 		{
-			const float ImpactSpeed = IceMesh->GetPhysicsLinearVelocity().Size();
+			const FVector ImpactVelocity = IceMesh->GetPhysicsLinearVelocity();
+			const float ImpactSpeed = ImpactVelocity.Size();
 			const float ClampedMinimumSpeed = FMath::Max(0.0f, FMath::Min(MinimumDamageSpeed, MaximumDamageSpeed));
 			const float ClampedMaximumSpeed = FMath::Max(ClampedMinimumSpeed, FMath::Max(MinimumDamageSpeed, MaximumDamageSpeed));
-			if (ImpactSpeed >= ClampedMinimumSpeed)
+			if (ImpactSpeed >= ClampedMinimumSpeed && !DamageableTarget->IsDead())
 			{
 				constexpr float RepeatedImpactCooldown = 0.25f;
 				const float CurrentTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
@@ -268,12 +270,52 @@ void AVeilstoneIceBlock::HandleIceMeshHit(
 						: 1.0f;
 					const float MinimumDamage = FMath::Max(0.0f, FMath::Min(MinimumImpactDamage, MaximumImpactDamage));
 					const float MaximumDamage = FMath::Max(MinimumDamage, FMath::Max(MinimumImpactDamage, MaximumImpactDamage));
-					const float DamageAmount = FMath::Clamp(
+					const float BaseDamage = FMath::Clamp(
 						FMath::Lerp(MinimumDamage, MaximumDamage, SpeedAlpha),
 						MinimumDamage,
 						MaximumDamage);
-					LastDamageTimeByActor.Add(TargetKey, CurrentTime);
-					DamageableTarget->ApplyVeilstoneDamage(DamageAmount, this);
+
+					float CrushMultiplier = 1.0f;
+					const float DownwardSpeed = -ImpactVelocity.Z;
+					const float ClampedCrushThreshold = FMath::Max(0.0f, CrushDownwardSpeedThreshold);
+					const float MinimumCrushMultiplier = FMath::Max(
+						1.0f,
+						FMath::Min(CrushDamageMultiplier, MaximumCrushDamageMultiplier));
+					const float MaximumCrushMultiplier = FMath::Max(
+						MinimumCrushMultiplier,
+						FMath::Max(CrushDamageMultiplier, MaximumCrushDamageMultiplier));
+					const bool bApplyCrushBonus = bEnableCrushBonus
+						&& ImpactVelocity.Z < 0.0f
+						&& DownwardSpeed >= ClampedCrushThreshold;
+					if (bApplyCrushBonus)
+					{
+						const float MaximumCrushSpeed = FMath::Max(ClampedCrushThreshold, ClampedMaximumSpeed);
+						const float CrushAlpha = MaximumCrushSpeed > ClampedCrushThreshold
+							? FMath::Clamp(
+								(DownwardSpeed - ClampedCrushThreshold) / (MaximumCrushSpeed - ClampedCrushThreshold),
+								0.0f,
+								1.0f)
+							: 1.0f;
+						CrushMultiplier = FMath::Lerp(MinimumCrushMultiplier, MaximumCrushMultiplier, CrushAlpha);
+					}
+
+					const float FinalDamage = FMath::Clamp(
+						BaseDamage * CrushMultiplier,
+						0.0f,
+						BaseDamage * MaximumCrushMultiplier);
+					if (FinalDamage > 0.0f)
+					{
+						LastDamageTimeByActor.Add(TargetKey, CurrentTime);
+						UE_LOG(
+							LogVeilstone,
+							Log,
+							TEXT("Ice impact damage: Target=%s Base=%.1f Final=%.1f Crush=%s"),
+							*GetNameSafe(DamageableTarget),
+							BaseDamage,
+							FinalDamage,
+							bApplyCrushBonus && CrushMultiplier > 1.0f ? TEXT("true") : TEXT("false"));
+						DamageableTarget->ApplyVeilstoneDamage(FinalDamage, this);
+					}
 				}
 			}
 		}
