@@ -73,6 +73,26 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Lifecycle", meta=(ClampMin="0.0", Units="s"))
 	float PostImpactLifetime = 1.5f;
 
+	/** Allow released Ice to damage supported test targets based on impact speed. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Impact Damage")
+	bool bEnableImpactDamage = true;
+
+	/** Minimum Ice speed required to apply impact damage. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Impact Damage", meta=(ClampMin="0.0", Units="cm/s"))
+	float MinimumDamageSpeed = 100.0f;
+
+	/** Ice speed that produces maximum impact damage. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Impact Damage", meta=(ClampMin="0.0", Units="cm/s"))
+	float MaximumDamageSpeed = 900.0f;
+
+	/** Damage applied at the minimum qualifying speed. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Impact Damage", meta=(ClampMin="0.0"))
+	float MinimumImpactDamage = 20.0f;
+
+	/** Damage applied at or above the maximum damage speed. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Impact Damage", meta=(ClampMin="0.0"))
+	float MaximumImpactDamage = 100.0f;
+
 	/** Minimum upward-facing normal Z value classified as a floor. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Platform", meta=(ClampMin="-1.0", ClampMax="1.0"))
 	float FloorNormalThreshold = 0.75f;
@@ -110,4 +130,6 @@ private:
 	bool bIsGrowing = false;
 	bool bHasBeenReleased = false;
 	bool bCleanupStarted = false;
+	TWeakObjectPtr<AActor> OwningCharacter;
+	TMap<TWeakObjectPtr<AActor>, float> LastDamageTimeByActor;
 };

@@ -2,6 +2,7 @@
 
 #include "Elements/Ice/VeilstoneIceBlock.h"
 
+#include "Combat/VeilstoneDamageableTarget.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -62,6 +63,12 @@ void AVeilstoneIceBlock::InitializeFromPortalTarget(const FVeilstonePortalTarget
 	GrowthElapsedTime = 0.0f;
 	bHasBeenReleased = false;
 	bCleanupStarted = false;
+	LastDamageTimeByActor.Reset();
+	OwningCharacter.Reset();
+	if (const AActor* PortalPreview = GetOwner())
+	{
+		OwningCharacter = PortalPreview->GetOwner();
+	}
 
 	IceMesh->SetSimulatePhysics(false);
 	IceMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -159,9 +166,9 @@ float AVeilstoneIceBlock::ResolveMaximumLength(const FVeilstonePortalTarget& Tar
 	if (const AActor* PortalPreview = GetOwner())
 	{
 		QueryParams.AddIgnoredActor(PortalPreview);
-		if (const AActor* OwningCharacter = PortalPreview->GetOwner())
+		if (const AActor* IgnoredOwningCharacter = PortalPreview->GetOwner())
 		{
-			QueryParams.AddIgnoredActor(OwningCharacter);
+			QueryParams.AddIgnoredActor(IgnoredOwningCharacter);
 		}
 	}
 
@@ -223,7 +230,56 @@ void AVeilstoneIceBlock::HandleIceMeshHit(
 	FVector NormalImpulse,
 	const FHitResult& Hit)
 {
-	if (!bHasBeenReleased || bCleanupStarted || !OtherActor || !OtherComponent)
+	if (!bHasBeenReleased || !OtherActor || !OtherComponent || OtherActor == this)
+	{
+		return;
+	}
+
+	if (bEnableImpactDamage
+		&& OtherActor != OwningCharacter.Get()
+		&& !OtherActor->IsA<AVeilstoneIceBlock>())
+	{
+		if (AVeilstoneDamageableTarget* DamageableTarget = Cast<AVeilstoneDamageableTarget>(OtherActor))
+		{
+			const float ImpactSpeed = IceMesh->GetPhysicsLinearVelocity().Size();
+			const float ClampedMinimumSpeed = FMath::Max(0.0f, FMath::Min(MinimumDamageSpeed, MaximumDamageSpeed));
+			const float ClampedMaximumSpeed = FMath::Max(ClampedMinimumSpeed, FMath::Max(MinimumDamageSpeed, MaximumDamageSpeed));
+			if (ImpactSpeed >= ClampedMinimumSpeed)
+			{
+				constexpr float RepeatedImpactCooldown = 0.25f;
+				const float CurrentTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+				for (auto DamageTimeIterator = LastDamageTimeByActor.CreateIterator(); DamageTimeIterator; ++DamageTimeIterator)
+				{
+					if (!DamageTimeIterator.Key().IsValid())
+					{
+						DamageTimeIterator.RemoveCurrent();
+					}
+				}
+
+				const TWeakObjectPtr<AActor> TargetKey(OtherActor);
+				const float* LastDamageTime = LastDamageTimeByActor.Find(TargetKey);
+				if (!LastDamageTime || CurrentTime - *LastDamageTime >= RepeatedImpactCooldown)
+				{
+					const float SpeedAlpha = ClampedMaximumSpeed > ClampedMinimumSpeed
+						? FMath::Clamp(
+							(ImpactSpeed - ClampedMinimumSpeed) / (ClampedMaximumSpeed - ClampedMinimumSpeed),
+							0.0f,
+							1.0f)
+						: 1.0f;
+					const float MinimumDamage = FMath::Max(0.0f, FMath::Min(MinimumImpactDamage, MaximumImpactDamage));
+					const float MaximumDamage = FMath::Max(MinimumDamage, FMath::Max(MinimumImpactDamage, MaximumImpactDamage));
+					const float DamageAmount = FMath::Clamp(
+						FMath::Lerp(MinimumDamage, MaximumDamage, SpeedAlpha),
+						MinimumDamage,
+						MaximumDamage);
+					LastDamageTimeByActor.Add(TargetKey, CurrentTime);
+					DamageableTarget->ApplyVeilstoneDamage(DamageAmount, this);
+				}
+			}
+		}
+	}
+
+	if (bCleanupStarted)
 	{
 		return;
 	}
