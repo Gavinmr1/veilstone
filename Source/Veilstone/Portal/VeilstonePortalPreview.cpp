@@ -5,6 +5,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Elements/Ice/VeilstoneIceBlock.h"
+#include "Elements/Wind/VeilstoneWindVolume.h"
 #include "Engine/World.h"
 #include "Portal/VeilstonePortalCasterComponent.h"
 
@@ -22,6 +23,8 @@ AVeilstonePortalPreview::AVeilstonePortalPreview()
 	PortalMesh->SetCastShadow(false);
 	PortalMesh->SetVisibility(true);
 	PortalMesh->SetHiddenInGame(false);
+
+	WindVolumeClass = AVeilstoneWindVolume::StaticClass();
 }
 
 void AVeilstonePortalPreview::BeginPlay()
@@ -103,6 +106,47 @@ AVeilstoneIceBlock* AVeilstonePortalPreview::SpawnIceBlock()
 	return IceBlock;
 }
 
+AVeilstoneWindVolume* AVeilstonePortalPreview::SpawnWindVolume()
+{
+	UWorld* World = GetWorld();
+	if (!StoredPortalTarget.bIsValid || !WindVolumeClass || !World)
+	{
+		return nullptr;
+	}
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.Owner = this;
+	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AVeilstoneWindVolume* Wind = World->SpawnActor<AVeilstoneWindVolume>(
+		WindVolumeClass,
+		StoredPortalTarget.Location,
+		StoredPortalTarget.Rotation,
+		SpawnParameters);
+	if (Wind)
+	{
+		SpawnedWindVolume = Wind;
+		Wind->InitializeFromPortalTarget(StoredPortalTarget, PortalWidth, PortalHeight);
+	}
+
+	return Wind;
+}
+
+void AVeilstonePortalPreview::SpawnSelectedElement()
+{
+	switch (DebugElement)
+	{
+	case EVeilstoneDebugElement::Wind:
+		SpawnWindVolume();
+		break;
+
+	case EVeilstoneDebugElement::Ice:
+	default:
+		SpawnIceBlock();
+		break;
+	}
+}
+
 void AVeilstonePortalPreview::ClosePortal()
 {
 	if (bHasClosed)
@@ -117,6 +161,11 @@ void AVeilstonePortalPreview::ClosePortal()
 	if (AVeilstoneIceBlock* IceBlock = SpawnedIceBlock.Get())
 	{
 		IceBlock->OnPortalClosed();
+	}
+
+	if (AVeilstoneWindVolume* Wind = SpawnedWindVolume.Get())
+	{
+		Wind->OnPortalClosed();
 	}
 
 	PortalState = EVeilstonePortalState::Closed;

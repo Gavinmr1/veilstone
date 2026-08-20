@@ -9,6 +9,7 @@
 #include "VeilstonePortalPreview.generated.h"
 
 class AVeilstoneIceBlock;
+class AVeilstoneWindVolume;
 class USceneComponent;
 class UStaticMeshComponent;
 
@@ -20,6 +21,14 @@ enum class EVeilstonePortalState : uint8
 	Active,
 	Closing,
 	Closed
+};
+
+/** Temporary element choice used until crystal selection is available. */
+UENUM(BlueprintType)
+enum class EVeilstoneDebugElement : uint8
+{
+	Ice,
+	Wind
 };
 
 /** Transient visual preview for a valid portal placement target. */
@@ -38,6 +47,14 @@ public:
 	/** Spawns the configured ice block from the stored portal target. */
 	UFUNCTION(BlueprintCallable, Category="Elements|Ice")
 	AVeilstoneIceBlock* SpawnIceBlock();
+
+	/** Spawns the configured Wind force volume from the stored portal target. */
+	UFUNCTION(BlueprintCallable, Category="Elements|Wind")
+	AVeilstoneWindVolume* SpawnWindVolume();
+
+	/** Spawns the temporary debug-selected elemental output. */
+	UFUNCTION(BlueprintCallable, Category="Elements")
+	void SpawnSelectedElement();
 
 	/** Ends portal support for the current output and destroys the portal. */
 	UFUNCTION(BlueprintCallable, Category="Portal|Lifecycle")
@@ -98,6 +115,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Ice")
 	TSubclassOf<AVeilstoneIceBlock> IceBlockClass;
 
+	/** Actor class spawned as the Wind elemental output. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Wind")
+	TSubclassOf<AVeilstoneWindVolume> WindVolumeClass;
+
+	/** Temporary element selection used until crystal selection is implemented. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Debug")
+	EVeilstoneDebugElement DebugElement = EVeilstoneDebugElement::Ice;
+
 private:
 	void BeginClosingWarning();
 
@@ -106,6 +131,9 @@ private:
 
 	UPROPERTY()
 	TWeakObjectPtr<AVeilstoneIceBlock> SpawnedIceBlock;
+
+	UPROPERTY()
+	TWeakObjectPtr<AVeilstoneWindVolume> SpawnedWindVolume;
 
 	FTimerHandle PortalLifetimeTimerHandle;
 	FTimerHandle ClosingWarningTimerHandle;

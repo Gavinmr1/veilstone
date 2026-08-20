@@ -112,7 +112,7 @@ void AVeilstoneCharacter::CastPortal()
 
 	if (AVeilstonePortalPreview* Preview = PortalCasterComponent->SpawnPortalPreview(Target))
 	{
-		Preview->SpawnIceBlock();
+		Preview->SpawnSelectedElement();
 	}
 
 	UE_LOG(
