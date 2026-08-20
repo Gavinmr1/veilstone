@@ -12,6 +12,16 @@ class AVeilstoneIceBlock;
 class USceneComponent;
 class UStaticMeshComponent;
 
+/** Presentation lifecycle of an active portal preview. */
+UENUM(BlueprintType)
+enum class EVeilstonePortalState : uint8
+{
+	Opening,
+	Active,
+	Closing,
+	Closed
+};
+
 /** Transient visual preview for a valid portal placement target. */
 UCLASS()
 class VEILSTONE_API AVeilstonePortalPreview : public AActor
@@ -33,6 +43,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Portal|Lifecycle")
 	void ClosePortal();
 
+	/** Called once when the portal becomes active. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Portal|Lifecycle")
+	void OnPortalOpened();
+
+	/** Called once when the portal enters its pre-close warning state. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Portal|Lifecycle")
+	void OnPortalClosing();
+
+	/** Called once after portal support has ended, immediately before destruction. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Portal|Lifecycle")
+	void OnPortalClosed();
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -47,6 +69,14 @@ protected:
 	/** Time before the portal closes. A non-positive value disables automatic closing. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Lifecycle", meta=(ClampMin="0.0", Units="s"))
 	float PortalLifetime = 10.0f;
+
+	/** Time before automatic closure when the portal enters its warning state. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Lifecycle", meta=(ClampMin="0.0", Units="s"))
+	float ClosingWarningDuration = 1.5f;
+
+	/** Current presentation lifecycle state. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Portal|Lifecycle")
+	EVeilstonePortalState PortalState = EVeilstonePortalState::Opening;
 
 	/** True after portal close handling has run. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Portal|Lifecycle")
@@ -69,6 +99,8 @@ protected:
 	TSubclassOf<AVeilstoneIceBlock> IceBlockClass;
 
 private:
+	void BeginClosingWarning();
+
 	UPROPERTY()
 	FVeilstonePortalTarget StoredPortalTarget;
 
@@ -76,4 +108,5 @@ private:
 	TWeakObjectPtr<AVeilstoneIceBlock> SpawnedIceBlock;
 
 	FTimerHandle PortalLifetimeTimerHandle;
+	FTimerHandle ClosingWarningTimerHandle;
 };

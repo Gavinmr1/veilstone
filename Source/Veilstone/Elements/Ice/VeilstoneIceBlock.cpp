@@ -78,6 +78,11 @@ void AVeilstoneIceBlock::InitializeFromPortalTarget(const FVeilstonePortalTarget
 
 	ResolvedFinalLength = ResolveMaximumLength(Target);
 	UpdateGrowthGeometry(0.0f);
+	if (!bGrowthStartedEventFired)
+	{
+		bGrowthStartedEventFired = true;
+		OnIceGrowthStarted();
+	}
 
 	const bool bEnableGrowthCollision = SurfaceType == EVeilstonePortalSurfaceType::Wall
 		|| (SurfaceType == EVeilstonePortalSurfaceType::Floor && bEnableFloorPlatformDuringEmergence);
@@ -121,6 +126,7 @@ void AVeilstoneIceBlock::OnPortalClosed()
 	IceMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	IceMesh->SetEnableGravity(true);
 	IceMesh->SetSimulatePhysics(true);
+	OnIceReleased();
 }
 
 EVeilstonePortalSurfaceType AVeilstoneIceBlock::ClassifySurface(const FVector& SurfaceNormal) const
@@ -216,12 +222,19 @@ void AVeilstoneIceBlock::UpdateGrowthGeometry(float Length)
 
 void AVeilstoneIceBlock::CompleteGrowth()
 {
+	if (bGrowthCompletedEventFired)
+	{
+		return;
+	}
+
 	bIsGrowing = false;
 	UpdateGrowthGeometry(ResolvedFinalLength);
 	SetActorTickEnabled(false);
 	IceMesh->SetCollisionProfileName(TEXT("BlockAll"));
 	IceMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	IceMesh->SetSimulatePhysics(false);
+	bGrowthCompletedEventFired = true;
+	OnIceGrowthCompleted();
 }
 
 void AVeilstoneIceBlock::HandleIceMeshHit(
@@ -231,7 +244,7 @@ void AVeilstoneIceBlock::HandleIceMeshHit(
 	FVector NormalImpulse,
 	const FHitResult& Hit)
 {
-	if (!bHasBeenReleased || !OtherActor || !OtherComponent || OtherActor == this)
+	if (!bHasBeenReleased || bCleanupStarted || !OtherActor || !OtherComponent || OtherActor == this)
 	{
 		return;
 	}
@@ -315,15 +328,15 @@ void AVeilstoneIceBlock::HandleIceMeshHit(
 							FinalDamage,
 							bApplyCrushBonus && CrushMultiplier > 1.0f ? TEXT("true") : TEXT("false"));
 						DamageableTarget->ApplyVeilstoneDamage(FinalDamage, this);
+						OnIceImpactDamage(
+							DamageableTarget,
+							BaseDamage,
+							FinalDamage,
+							bApplyCrushBonus && CrushMultiplier > 1.0f);
 					}
 				}
 			}
 		}
-	}
-
-	if (bCleanupStarted)
-	{
-		return;
 	}
 
 	constexpr float GroundImpactNormalThreshold = 0.5f;
@@ -334,13 +347,36 @@ void AVeilstoneIceBlock::HandleIceMeshHit(
 		return;
 	}
 
-	bCleanupStarted = true;
-	if (PostImpactLifetime > 0.0f)
+	BeginCleanup();
+}
+
+void AVeilstoneIceBlock::BeginCleanup()
+{
+	if (bCleanupStarted)
 	{
-		SetLifeSpan(PostImpactLifetime);
+		return;
+	}
+
+	bCleanupStarted = true;
+	bEnableImpactDamage = false;
+	OnIceCleanupStarted();
+
+	if (CleanupDuration > 0.0f)
+	{
+		GetWorldTimerManager().SetTimer(
+			CleanupTimerHandle,
+			this,
+			&AVeilstoneIceBlock::FinishCleanup,
+			CleanupDuration,
+			false);
 	}
 	else
 	{
-		Destroy();
+		FinishCleanup();
 	}
+}
+
+void AVeilstoneIceBlock::FinishCleanup()
+{
+	Destroy();
 }

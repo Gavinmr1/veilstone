@@ -15,6 +15,7 @@ Saved/
 *.suo
 *.user
 *.userprefs
+UpgradeLog.htm
 
 # Generated project files
 *.sln

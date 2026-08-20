@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Portal/VeilstonePortalCasterComponent.h"
+#include "TimerManager.h"
 #include "VeilstoneIceBlock.generated.h"
 
 class UPrimitiveComponent;
@@ -41,6 +42,26 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Elements|Ice|Lifecycle")
 	void OnPortalClosed();
 
+	/** Called once when valid portal-driven growth begins. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Elements|Ice|Presentation")
+	void OnIceGrowthStarted();
+
+	/** Called once when the Ice reaches its resolved extrusion length. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Elements|Ice|Presentation")
+	void OnIceGrowthCompleted();
+
+	/** Called once when portal support ends and physics takes over. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Elements|Ice|Presentation")
+	void OnIceReleased();
+
+	/** Called after C++ applies damage for a qualifying Ice impact. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Elements|Ice|Presentation")
+	void OnIceImpactDamage(AActor* DamagedActor, float BaseDamage, float FinalDamage, bool bCrushBonusApplied);
+
+	/** Called once when post-impact cleanup begins. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Elements|Ice|Presentation")
+	void OnIceCleanupStarted();
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -69,9 +90,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Growth", meta=(ClampMin="0.0", Units="cm"))
 	float ObstacleClearance = 2.0f;
 
-	/** Time between the first released impact and destruction. */
+	/** Time available for Blueprint cleanup presentation before destruction. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Lifecycle", meta=(ClampMin="0.0", Units="s"))
-	float PostImpactLifetime = 1.5f;
+	float CleanupDuration = 1.5f;
 
 	/** Allow released Ice to damage supported test targets based on impact speed. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Ice|Impact Damage")
@@ -130,6 +151,8 @@ private:
 	float ResolveMaximumLength(const FVeilstonePortalTarget& Target) const;
 	void UpdateGrowthGeometry(float Length);
 	void CompleteGrowth();
+	void BeginCleanup();
+	void FinishCleanup();
 
 	UFUNCTION()
 	void HandleIceMeshHit(
@@ -146,6 +169,9 @@ private:
 	bool bIsGrowing = false;
 	bool bHasBeenReleased = false;
 	bool bCleanupStarted = false;
+	bool bGrowthStartedEventFired = false;
+	bool bGrowthCompletedEventFired = false;
 	TWeakObjectPtr<AActor> OwningCharacter;
 	TMap<TWeakObjectPtr<AActor>, float> LastDamageTimeByActor;
+	FTimerHandle CleanupTimerHandle;
 };

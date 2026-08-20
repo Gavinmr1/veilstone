@@ -29,9 +29,22 @@ void AVeilstonePortalPreview::BeginPlay()
 	Super::BeginPlay();
 
 	SetActorScale3D(PreviewScale);
+	PortalState = EVeilstonePortalState::Active;
+	OnPortalOpened();
 
 	if (PortalLifetime > 0.0f)
 	{
+		const float ClampedWarningDuration = FMath::Max(0.0f, ClosingWarningDuration);
+		if (PortalLifetime > ClampedWarningDuration)
+		{
+			GetWorldTimerManager().SetTimer(
+				ClosingWarningTimerHandle,
+				this,
+				&AVeilstonePortalPreview::BeginClosingWarning,
+				PortalLifetime - ClampedWarningDuration,
+				false);
+		}
+
 		GetWorldTimerManager().SetTimer(
 			PortalLifetimeTimerHandle,
 			this,
@@ -39,6 +52,17 @@ void AVeilstonePortalPreview::BeginPlay()
 			PortalLifetime,
 			false);
 	}
+}
+
+void AVeilstonePortalPreview::BeginClosingWarning()
+{
+	if (bHasClosed || PortalState == EVeilstonePortalState::Closing)
+	{
+		return;
+	}
+
+	PortalState = EVeilstonePortalState::Closing;
+	OnPortalClosing();
 }
 
 void AVeilstonePortalPreview::InitializeFromTarget(const FVeilstonePortalTarget& Target)
@@ -88,11 +112,14 @@ void AVeilstonePortalPreview::ClosePortal()
 
 	bHasClosed = true;
 	GetWorldTimerManager().ClearTimer(PortalLifetimeTimerHandle);
+	GetWorldTimerManager().ClearTimer(ClosingWarningTimerHandle);
 
 	if (AVeilstoneIceBlock* IceBlock = SpawnedIceBlock.Get())
 	{
 		IceBlock->OnPortalClosed();
 	}
 
+	PortalState = EVeilstonePortalState::Closed;
+	OnPortalClosed();
 	Destroy();
 }
