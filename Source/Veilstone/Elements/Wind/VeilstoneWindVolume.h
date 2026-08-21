@@ -61,6 +61,15 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Wind|Force", meta=(ClampMin="0.0"))
 	float CharacterForce = 350000.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Wind|Force", meta=(ClampMin="0.0"))
+	float GroundedHorizontalForceScale = 0.90f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Wind|Force", meta=(ClampMin="0.0"))
+	float VerticalForceScale = 0.50f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Wind|Force", meta=(ClampMin="0.0"))
+	float GroundedEntryImpulse = 250.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Wind|Force")
 	bool bAffectPhysicsObjects = true;
 

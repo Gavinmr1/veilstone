@@ -168,8 +168,24 @@ void AVeilstoneWindVolume::RegisterEligibleOverlap(AActor* OtherActor, UPrimitiv
 	{
 		if (ACharacter* Character = Cast<ACharacter>(OtherActor))
 		{
+			const bool bWasAlreadyTracked = OverlappingCharacters.Contains(Character);
 			OverlappingCharacters.Add(Character);
 			UpdateTickState();
+
+			UCharacterMovementComponent* CharacterMovement = Character->GetCharacterMovement();
+			if (!bWasAlreadyTracked
+				&& CharacterMovement
+				&& (CharacterMovement->MovementMode == MOVE_Walking || CharacterMovement->MovementMode == MOVE_NavWalking))
+			{
+				const FVector HorizontalWind = FVector::VectorPlaneProject(WindDirection, FVector::UpVector);
+				if (!HorizontalWind.IsNearlyZero())
+				{
+					CharacterMovement->AddImpulse(
+						HorizontalWind.GetSafeNormal() * FMath::Max(0.0f, GroundedEntryImpulse),
+						true);
+				}
+			}
+
 			return;
 		}
 	}
@@ -229,15 +245,29 @@ void AVeilstoneWindVolume::ApplyWindForces()
 		UCharacterMovementComponent* CharacterMovement = IsValid(Character)
 			? Character->GetCharacterMovement()
 			: nullptr;
+		const bool bStillOverlapping = IsValid(Character) && WindVolume->IsOverlappingActor(Character);
 		if (!bAffectCharacters
 			|| !CharacterMovement
-			|| !WindVolume->IsOverlappingActor(Character))
+			|| !bStillOverlapping)
 		{
 			CharacterIterator.RemoveCurrent();
 			continue;
 		}
 
-		CharacterMovement->AddForce(WindDirection * FMath::Max(0.0f, CharacterForce));
+		const float SafeCharacterForce = FMath::Max(0.0f, CharacterForce);
+		const FVector HorizontalWind = FVector::VectorPlaneProject(WindDirection, FVector::UpVector);
+		const FVector VerticalWind(0.0f, 0.0f, WindDirection.Z);
+		const bool bIsGrounded =
+			CharacterMovement->MovementMode == MOVE_Walking
+			|| CharacterMovement->MovementMode == MOVE_NavWalking;
+		const float HorizontalForceScale = bIsGrounded
+			? FMath::Max(0.0f, GroundedHorizontalForceScale)
+			: 1.0f;
+		const FVector CharacterWindForce =
+			HorizontalWind * SafeCharacterForce * HorizontalForceScale
+			+ VerticalWind * SafeCharacterForce * FMath::Max(0.0f, VerticalForceScale);
+
+		CharacterMovement->AddForce(CharacterWindForce);
 	}
 
 	UpdateTickState();
