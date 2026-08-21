@@ -164,7 +164,9 @@ bool UVeilstonePortalCasterComponent::ResolvePortalTargetFromHit(
 	return true;
 }
 
-AVeilstonePortalPreview* UVeilstonePortalCasterComponent::SpawnPortalPreview(const FVeilstonePortalTarget& Target)
+AVeilstonePortalPreview* UVeilstonePortalCasterComponent::SpawnPortalPreview(
+	const FVeilstonePortalTarget& Target,
+	const EVeilstoneElement Element)
 {
 	UWorld* World = GetWorld();
 	if (!Target.bIsValid || !PortalPreviewClass || !World)
@@ -183,7 +185,7 @@ AVeilstonePortalPreview* UVeilstonePortalCasterComponent::SpawnPortalPreview(con
 		SpawnParameters);
 	if (Preview)
 	{
-		Preview->InitializeFromTarget(Target);
+		Preview->InitializeFromTarget(Target, Element);
 	}
 
 	return Preview;

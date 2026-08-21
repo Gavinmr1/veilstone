@@ -70,7 +70,9 @@ void AVeilstonePortalPreview::BeginClosingWarning()
 	OnPortalClosing();
 }
 
-void AVeilstonePortalPreview::InitializeFromTarget(const FVeilstonePortalTarget& Target)
+void AVeilstonePortalPreview::InitializeFromTarget(
+	const FVeilstonePortalTarget& Target,
+	const EVeilstoneElement Element)
 {
 	if (!Target.bIsValid)
 	{
@@ -78,6 +80,7 @@ void AVeilstonePortalPreview::InitializeFromTarget(const FVeilstonePortalTarget&
 	}
 
 	StoredPortalTarget = Target;
+	PortalElement = Element;
 	SetActorLocationAndRotation(Target.Location, Target.Rotation);
 }
 
@@ -162,17 +165,17 @@ AVeilstoneFireVolume* AVeilstonePortalPreview::SpawnFireVolume()
 
 void AVeilstonePortalPreview::SpawnSelectedElement()
 {
-	switch (DebugElement)
+	switch (PortalElement)
 	{
-	case EVeilstoneDebugElement::Fire:
+	case EVeilstoneElement::Fire:
 		SpawnFireVolume();
 		break;
 
-	case EVeilstoneDebugElement::Wind:
+	case EVeilstoneElement::Wind:
 		SpawnWindVolume();
 		break;
 
-	case EVeilstoneDebugElement::Ice:
+	case EVeilstoneElement::Ice:
 	default:
 		SpawnIceBlock();
 		break;

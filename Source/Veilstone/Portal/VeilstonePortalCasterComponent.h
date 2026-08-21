@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Elements/VeilstoneElement.h"
 #include "VeilstonePortalCasterComponent.generated.h"
 
 class AActor;
@@ -47,9 +48,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Portal|Targeting")
 	bool FindPortalTarget(FVeilstonePortalTarget& OutTarget) const;
 
-	/** Spawns the configured visual preview for a valid portal target. */
+	/** Spawns the configured preview and captures the element selected for this cast. */
 	UFUNCTION(BlueprintCallable, Category="Portal|Preview")
-	AVeilstonePortalPreview* SpawnPortalPreview(const FVeilstonePortalTarget& Target);
+	AVeilstonePortalPreview* SpawnPortalPreview(
+		const FVeilstonePortalTarget& Target,
+		EVeilstoneElement Element);
 
 private:
 	bool ResolvePortalTargetFromHit(const FHitResult& HitResult, FVeilstonePortalTarget& OutTarget) const;

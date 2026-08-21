@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Elements/VeilstoneElement.h"
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
 #include "VeilstoneCharacter.generated.h"
@@ -57,6 +58,22 @@ protected:
 	/** Cast Portal Input Action */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Portal|Input")
 	TObjectPtr<UInputAction> CastPortalAction;
+
+	/** Select Ice Input Action */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Input")
+	TObjectPtr<UInputAction> SelectIceAction;
+
+	/** Select Wind Input Action */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Input")
+	TObjectPtr<UInputAction> SelectWindAction;
+
+	/** Select Fire Input Action */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Input")
+	TObjectPtr<UInputAction> SelectFireAction;
+
+	/** Element used by the next portal cast. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Elements|Selection", meta=(AllowPrivateAccess="true"))
+	EVeilstoneElement SelectedElement = EVeilstoneElement::Ice;
 	
 public:
 	AVeilstoneCharacter();
@@ -71,6 +88,15 @@ protected:
 
 	/** Finds and reports a portal target for the current view. */
 	void CastPortal();
+
+	/** Selects Ice for subsequent portal casts. */
+	void SelectIce();
+
+	/** Selects Wind for subsequent portal casts. */
+	void SelectWind();
+
+	/** Selects Fire for subsequent portal casts. */
+	void SelectFire();
 
 	/** Handles aim inputs from either controls or UI interfaces */
 	UFUNCTION(BlueprintCallable, Category="Input")
@@ -95,6 +121,16 @@ protected:
 	
 
 public:
+	/** Returns the element that will be used for the next portal cast. */
+	UFUNCTION(BlueprintPure, Category="Elements|Selection")
+	EVeilstoneElement GetSelectedElement() const { return SelectedElement; }
+
+	/** Changes the element used by subsequent casts without affecting existing portals. */
+	void SelectElement(EVeilstoneElement NewElement);
+
+	/** Called when the selected element actually changes. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Elements|Selection")
+	void OnSelectedElementChanged(EVeilstoneElement NewElement);
 
 	/** Returns the first person mesh **/
 	USkeletalMeshComponent* GetFirstPersonMesh() const { return FirstPersonMesh; }

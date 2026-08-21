@@ -69,6 +69,21 @@ void AVeilstoneCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 		{
 			EnhancedInputComponent->BindAction(CastPortalAction, ETriggerEvent::Started, this, &AVeilstoneCharacter::CastPortal);
 		}
+
+		if (SelectIceAction)
+		{
+			EnhancedInputComponent->BindAction(SelectIceAction, ETriggerEvent::Started, this, &AVeilstoneCharacter::SelectIce);
+		}
+
+		if (SelectWindAction)
+		{
+			EnhancedInputComponent->BindAction(SelectWindAction, ETriggerEvent::Started, this, &AVeilstoneCharacter::SelectWind);
+		}
+
+		if (SelectFireAction)
+		{
+			EnhancedInputComponent->BindAction(SelectFireAction, ETriggerEvent::Started, this, &AVeilstoneCharacter::SelectFire);
+		}
 	}
 	else
 	{
@@ -110,7 +125,7 @@ void AVeilstoneCharacter::CastPortal()
 		return;
 	}
 
-	if (AVeilstonePortalPreview* Preview = PortalCasterComponent->SpawnPortalPreview(Target))
+	if (AVeilstonePortalPreview* Preview = PortalCasterComponent->SpawnPortalPreview(Target, SelectedElement))
 	{
 		Preview->SpawnSelectedElement();
 	}
@@ -122,6 +137,32 @@ void AVeilstoneCharacter::CastPortal()
 		*Target.Location.ToCompactString(),
 		*Target.SurfaceNormal.ToCompactString(),
 		*GetNameSafe(Target.HitActor.Get()));
+}
+
+void AVeilstoneCharacter::SelectElement(const EVeilstoneElement NewElement)
+{
+	if (SelectedElement == NewElement)
+	{
+		return;
+	}
+
+	SelectedElement = NewElement;
+	OnSelectedElementChanged(SelectedElement);
+}
+
+void AVeilstoneCharacter::SelectIce()
+{
+	SelectElement(EVeilstoneElement::Ice);
+}
+
+void AVeilstoneCharacter::SelectWind()
+{
+	SelectElement(EVeilstoneElement::Wind);
+}
+
+void AVeilstoneCharacter::SelectFire()
+{
+	SelectElement(EVeilstoneElement::Fire);
 }
 
 void AVeilstoneCharacter::DoAim(float Yaw, float Pitch)

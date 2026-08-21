@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Elements/VeilstoneElement.h"
 #include "GameFramework/Actor.h"
 #include "Portal/VeilstonePortalCasterComponent.h"
 #include "TimerManager.h"
@@ -24,15 +25,6 @@ enum class EVeilstonePortalState : uint8
 	Closed
 };
 
-/** Temporary element choice used until crystal selection is available. */
-UENUM(BlueprintType)
-enum class EVeilstoneDebugElement : uint8
-{
-	Ice,
-	Wind,
-	Fire
-};
-
 /** Transient visual preview for a valid portal placement target. */
 UCLASS()
 class VEILSTONE_API AVeilstonePortalPreview : public AActor
@@ -42,9 +34,9 @@ class VEILSTONE_API AVeilstonePortalPreview : public AActor
 public:
 	AVeilstonePortalPreview();
 
-	/** Positions the preview using a valid portal target. */
+	/** Positions the preview and captures the element selected for this cast. */
 	UFUNCTION(BlueprintCallable, Category="Portal|Preview")
-	void InitializeFromTarget(const FVeilstonePortalTarget& Target);
+	void InitializeFromTarget(const FVeilstonePortalTarget& Target, EVeilstoneElement Element);
 
 	/** Spawns the configured ice block from the stored portal target. */
 	UFUNCTION(BlueprintCallable, Category="Elements|Ice")
@@ -58,7 +50,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Elements|Fire")
 	AVeilstoneFireVolume* SpawnFireVolume();
 
-	/** Spawns the temporary debug-selected elemental output. */
+	/** Spawns the elemental output captured when this portal was initialized. */
 	UFUNCTION(BlueprintCallable, Category="Elements")
 	void SpawnSelectedElement();
 
@@ -129,9 +121,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Fire")
 	TSubclassOf<AVeilstoneFireVolume> FireVolumeClass;
 
-	/** Temporary element selection used until crystal selection is implemented. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Debug")
-	EVeilstoneDebugElement DebugElement = EVeilstoneDebugElement::Ice;
+	/** Element captured for this portal when it was cast. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Elements")
+	EVeilstoneElement PortalElement = EVeilstoneElement::Ice;
 
 private:
 	void BeginClosingWarning();
