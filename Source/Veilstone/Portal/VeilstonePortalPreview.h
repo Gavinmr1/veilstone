@@ -8,6 +8,7 @@
 #include "TimerManager.h"
 #include "VeilstonePortalPreview.generated.h"
 
+class AVeilstoneFireVolume;
 class AVeilstoneIceBlock;
 class AVeilstoneWindVolume;
 class USceneComponent;
@@ -28,7 +29,8 @@ UENUM(BlueprintType)
 enum class EVeilstoneDebugElement : uint8
 {
 	Ice,
-	Wind
+	Wind,
+	Fire
 };
 
 /** Transient visual preview for a valid portal placement target. */
@@ -51,6 +53,10 @@ public:
 	/** Spawns the configured Wind force volume from the stored portal target. */
 	UFUNCTION(BlueprintCallable, Category="Elements|Wind")
 	AVeilstoneWindVolume* SpawnWindVolume();
+
+	/** Spawns the configured Fire damage volume from the stored portal target. */
+	UFUNCTION(BlueprintCallable, Category="Elements|Fire")
+	AVeilstoneFireVolume* SpawnFireVolume();
 
 	/** Spawns the temporary debug-selected elemental output. */
 	UFUNCTION(BlueprintCallable, Category="Elements")
@@ -119,6 +125,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Wind")
 	TSubclassOf<AVeilstoneWindVolume> WindVolumeClass;
 
+	/** Actor class spawned as the Fire elemental output. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Fire")
+	TSubclassOf<AVeilstoneFireVolume> FireVolumeClass;
+
 	/** Temporary element selection used until crystal selection is implemented. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Debug")
 	EVeilstoneDebugElement DebugElement = EVeilstoneDebugElement::Ice;
@@ -134,6 +144,9 @@ private:
 
 	UPROPERTY()
 	TWeakObjectPtr<AVeilstoneWindVolume> SpawnedWindVolume;
+
+	UPROPERTY()
+	TWeakObjectPtr<AVeilstoneFireVolume> SpawnedFireVolume;
 
 	FTimerHandle PortalLifetimeTimerHandle;
 	FTimerHandle ClosingWarningTimerHandle;
