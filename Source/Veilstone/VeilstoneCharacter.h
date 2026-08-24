@@ -74,6 +74,10 @@ protected:
 	/** Element used by the next portal cast. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Elements|Selection", meta=(AllowPrivateAccess="true"))
 	EVeilstoneElement SelectedElement = EVeilstoneElement::Ice;
+
+	/** Elements currently available for player selection. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Elements|Unlocks", meta=(AllowPrivateAccess="true"))
+	TSet<EVeilstoneElement> UnlockedElements;
 	
 public:
 	AVeilstoneCharacter();
@@ -128,9 +132,21 @@ public:
 	/** Changes the element used by subsequent casts without affecting existing portals. */
 	void SelectElement(EVeilstoneElement NewElement);
 
+	/** Returns whether the element is currently available for selection. */
+	UFUNCTION(BlueprintPure, Category="Elements|Unlocks")
+	bool IsElementUnlocked(EVeilstoneElement Element) const;
+
+	/** Unlocks an element once and reports whether the collection changed. */
+	UFUNCTION(BlueprintCallable, Category="Elements|Unlocks")
+	bool UnlockElement(EVeilstoneElement Element);
+
 	/** Called when the selected element actually changes. */
 	UFUNCTION(BlueprintImplementableEvent, Category="Elements|Selection")
 	void OnSelectedElementChanged(EVeilstoneElement NewElement);
+
+	/** Called when an element is newly unlocked. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Elements|Unlocks")
+	void OnElementUnlocked(EVeilstoneElement Element);
 
 	/** Returns the first person mesh **/
 	USkeletalMeshComponent* GetFirstPersonMesh() const { return FirstPersonMesh; }

@@ -46,6 +46,8 @@ AVeilstoneCharacter::AVeilstoneCharacter()
 	// Configure character movement
 	GetCharacterMovement()->BrakingDecelerationFalling = 0.0f;
 	GetCharacterMovement()->AirControl = 0.5f;
+
+	UnlockedElements.Add(EVeilstoneElement::Ice);
 }
 
 void AVeilstoneCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -141,13 +143,30 @@ void AVeilstoneCharacter::CastPortal()
 
 void AVeilstoneCharacter::SelectElement(const EVeilstoneElement NewElement)
 {
-	if (SelectedElement == NewElement)
+	if (!IsElementUnlocked(NewElement) || SelectedElement == NewElement)
 	{
 		return;
 	}
 
 	SelectedElement = NewElement;
 	OnSelectedElementChanged(SelectedElement);
+}
+
+bool AVeilstoneCharacter::IsElementUnlocked(const EVeilstoneElement Element) const
+{
+	return UnlockedElements.Contains(Element);
+}
+
+bool AVeilstoneCharacter::UnlockElement(const EVeilstoneElement Element)
+{
+	if (UnlockedElements.Contains(Element))
+	{
+		return false;
+	}
+
+	UnlockedElements.Add(Element);
+	OnElementUnlocked(Element);
+	return true;
 }
 
 void AVeilstoneCharacter::SelectIce()
