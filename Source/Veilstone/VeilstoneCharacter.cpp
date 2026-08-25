@@ -86,6 +86,11 @@ void AVeilstoneCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 		{
 			EnhancedInputComponent->BindAction(SelectFireAction, ETriggerEvent::Started, this, &AVeilstoneCharacter::SelectFire);
 		}
+
+		if (SelectMagmaAction)
+		{
+			EnhancedInputComponent->BindAction(SelectMagmaAction, ETriggerEvent::Started, this, &AVeilstoneCharacter::SelectMagma);
+		}
 	}
 	else
 	{
@@ -182,6 +187,11 @@ void AVeilstoneCharacter::SelectWind()
 void AVeilstoneCharacter::SelectFire()
 {
 	SelectElement(EVeilstoneElement::Fire);
+}
+
+void AVeilstoneCharacter::SelectMagma()
+{
+	SelectElement(EVeilstoneElement::Magma);
 }
 
 void AVeilstoneCharacter::DoAim(float Yaw, float Pitch)

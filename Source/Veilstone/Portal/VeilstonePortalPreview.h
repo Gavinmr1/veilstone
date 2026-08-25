@@ -11,6 +11,7 @@
 
 class AVeilstoneFireVolume;
 class AVeilstoneIceBlock;
+class AVeilstoneMagmaFlow;
 class AVeilstoneWindVolume;
 class USceneComponent;
 class UStaticMeshComponent;
@@ -49,6 +50,10 @@ public:
 	/** Spawns the configured Fire damage volume from the stored portal target. */
 	UFUNCTION(BlueprintCallable, Category="Elements|Fire")
 	AVeilstoneFireVolume* SpawnFireVolume();
+
+	/** Spawns the configured Magma flow field from the stored portal target. */
+	UFUNCTION(BlueprintCallable, Category="Elements|Magma")
+	AVeilstoneMagmaFlow* SpawnMagmaFlow();
 
 	/** Spawns the elemental output captured when this portal was initialized. */
 	UFUNCTION(BlueprintCallable, Category="Elements")
@@ -121,6 +126,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Fire")
 	TSubclassOf<AVeilstoneFireVolume> FireVolumeClass;
 
+	/** Actor class spawned as the Magma elemental output. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Magma")
+	TSubclassOf<AVeilstoneMagmaFlow> MagmaFlowClass;
+
 	/** Element captured for this portal when it was cast. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Elements")
 	EVeilstoneElement PortalElement = EVeilstoneElement::Ice;
@@ -139,6 +148,9 @@ private:
 
 	UPROPERTY()
 	TWeakObjectPtr<AVeilstoneFireVolume> SpawnedFireVolume;
+
+	UPROPERTY()
+	TWeakObjectPtr<AVeilstoneMagmaFlow> SpawnedMagmaFlow;
 
 	FTimerHandle PortalLifetimeTimerHandle;
 	FTimerHandle ClosingWarningTimerHandle;

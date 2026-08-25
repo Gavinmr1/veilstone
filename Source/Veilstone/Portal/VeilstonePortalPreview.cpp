@@ -6,6 +6,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Elements/Fire/VeilstoneFireVolume.h"
 #include "Elements/Ice/VeilstoneIceBlock.h"
+#include "Elements/Magma/VeilstoneMagmaFlow.h"
 #include "Elements/Wind/VeilstoneWindVolume.h"
 #include "Engine/World.h"
 #include "Portal/VeilstonePortalCasterComponent.h"
@@ -27,6 +28,7 @@ AVeilstonePortalPreview::AVeilstonePortalPreview()
 
 	WindVolumeClass = AVeilstoneWindVolume::StaticClass();
 	FireVolumeClass = AVeilstoneFireVolume::StaticClass();
+	MagmaFlowClass = AVeilstoneMagmaFlow::StaticClass();
 }
 
 void AVeilstonePortalPreview::BeginPlay()
@@ -163,10 +165,40 @@ AVeilstoneFireVolume* AVeilstonePortalPreview::SpawnFireVolume()
 	return Fire;
 }
 
+AVeilstoneMagmaFlow* AVeilstonePortalPreview::SpawnMagmaFlow()
+{
+	UWorld* World = GetWorld();
+	if (!StoredPortalTarget.bIsValid || !MagmaFlowClass || !World)
+	{
+		return nullptr;
+	}
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.Owner = this;
+	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AVeilstoneMagmaFlow* Magma = World->SpawnActor<AVeilstoneMagmaFlow>(
+		MagmaFlowClass,
+		StoredPortalTarget.Location,
+		StoredPortalTarget.Rotation,
+		SpawnParameters);
+	if (Magma)
+	{
+		SpawnedMagmaFlow = Magma;
+		Magma->InitializeFromPortalTarget(StoredPortalTarget, PortalWidth, PortalHeight);
+	}
+
+	return Magma;
+}
+
 void AVeilstonePortalPreview::SpawnSelectedElement()
 {
 	switch (PortalElement)
 	{
+	case EVeilstoneElement::Magma:
+		SpawnMagmaFlow();
+		break;
+
 	case EVeilstoneElement::Fire:
 		SpawnFireVolume();
 		break;
@@ -206,6 +238,11 @@ void AVeilstonePortalPreview::ClosePortal()
 	if (AVeilstoneFireVolume* Fire = SpawnedFireVolume.Get())
 	{
 		Fire->OnPortalClosed();
+	}
+
+	if (AVeilstoneMagmaFlow* Magma = SpawnedMagmaFlow.Get())
+	{
+		Magma->OnPortalClosed();
 	}
 
 	PortalState = EVeilstonePortalState::Closed;

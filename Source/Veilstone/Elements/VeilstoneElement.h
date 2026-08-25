@@ -11,5 +11,6 @@ enum class EVeilstoneElement : uint8
 {
 	Ice,
 	Wind,
-	Fire
+	Fire,
+	Magma
 };
