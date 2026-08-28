@@ -75,6 +75,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Input")
 	TObjectPtr<UInputAction> SelectMagmaAction;
 
+	/** Select Water Input Action */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Elements|Input")
+	TObjectPtr<UInputAction> SelectWaterAction;
+
 	/** Element used by the next portal cast. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Elements|Selection", meta=(AllowPrivateAccess="true"))
 	EVeilstoneElement SelectedElement = EVeilstoneElement::Ice;
@@ -108,6 +112,9 @@ protected:
 
 	/** Selects Magma for subsequent portal casts. */
 	void SelectMagma();
+
+	/** Selects Water for subsequent portal casts. */
+	void SelectWater();
 
 	/** Handles aim inputs from either controls or UI interfaces */
 	UFUNCTION(BlueprintCallable, Category="Input")

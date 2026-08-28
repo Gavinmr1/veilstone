@@ -64,3 +64,22 @@ struct FVeilstoneSurfaceFlowDirection
 	float Weight = 0.0f;
 	bool bGravityRelease = false;
 };
+
+/** Native-owner tuning profile for the reusable surface-flow simulation. */
+struct FVeilstoneSurfaceFlowTuning
+{
+	float GridSize = 50.0f;
+	float SimulationInterval = 0.10f;
+	float SourceInjectionRate = 4.0f;
+	float TransferFractionPerStep = 0.45f;
+	float RetainedMaterialAmount = 0.05f;
+	float MinimumFlowAmount = 0.02f;
+	float MinimumTransferAmount = 0.005f;
+	float PostSourceSettlingDuration = 1.5f;
+	float DownhillFlowBias = 4.0f;
+	float SidewaysFlowWeight = 0.25f;
+	float MaximumDropSearchDistance = 600.0f;
+	int32 MaxCells = 250;
+	int32 MaxNewCellsPerStep = 12;
+	float MaximumSimulationDistanceFromSource = 2000.0f;
+};

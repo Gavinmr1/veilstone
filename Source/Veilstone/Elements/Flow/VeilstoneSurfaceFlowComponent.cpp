@@ -53,16 +53,68 @@ UVeilstoneSurfaceFlowComponent::UVeilstoneSurfaceFlowComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
+void UVeilstoneSurfaceFlowComponent::ApplyTuningProfile(const FVeilstoneSurfaceFlowTuning& Tuning)
+{
+	GridSize = FMath::Max(10.0f, Tuning.GridSize);
+	SimulationInterval = FMath::Max(0.01f, Tuning.SimulationInterval);
+	SourceInjectionRate = FMath::Max(0.0f, Tuning.SourceInjectionRate);
+	TransferFractionPerStep = FMath::Clamp(Tuning.TransferFractionPerStep, 0.0f, 1.0f);
+	RetainedMaterialAmount = FMath::Max(0.0f, Tuning.RetainedMaterialAmount);
+	MinimumFlowAmount = FMath::Max(0.0f, Tuning.MinimumFlowAmount);
+	MinimumTransferAmount = FMath::Max(0.0f, Tuning.MinimumTransferAmount);
+	PostSourceSettlingDuration = FMath::Max(0.0f, Tuning.PostSourceSettlingDuration);
+	DownhillFlowBias = FMath::Max(0.0f, Tuning.DownhillFlowBias);
+	SidewaysFlowWeight = FMath::Max(0.0f, Tuning.SidewaysFlowWeight);
+	MaximumDropSearchDistance = FMath::Max(0.0f, Tuning.MaximumDropSearchDistance);
+	MaxCells = FMath::Max(1, Tuning.MaxCells);
+	MaxNewCellsPerStep = FMath::Max(1, Tuning.MaxNewCellsPerStep);
+	MaximumSimulationDistanceFromSource = FMath::Max(0.0f, Tuning.MaximumSimulationDistanceFromSource);
+}
+
 bool UVeilstoneSurfaceFlowComponent::InitializeSource(
 	const FVector WorldLocation,
 	const FVector WorldSurfaceNormal,
 	const float InSourceWidth,
 	AActor* InSourceActorToIgnore)
 {
+	const FVector RequestedNormal = WorldSurfaceNormal.GetSafeNormal();
+	FVector SourceWidthAxis = FVector::CrossProduct(FVector::UpVector, RequestedNormal).GetSafeNormal();
+	FVector SourceHeightAxis;
+	if (SourceWidthAxis.IsNearlyZero())
+	{
+		BuildStableSurfaceBasis(RequestedNormal, SourceWidthAxis, SourceHeightAxis);
+	}
+	else
+	{
+		SourceHeightAxis = FVector::CrossProduct(RequestedNormal, SourceWidthAxis).GetSafeNormal();
+	}
+
+	return InitializeSourceArea(
+		WorldLocation,
+		WorldSurfaceNormal,
+		SourceWidthAxis,
+		SourceHeightAxis,
+		InSourceWidth,
+		0.0f,
+		InSourceActorToIgnore);
+}
+
+bool UVeilstoneSurfaceFlowComponent::InitializeSourceArea(
+	const FVector WorldLocation,
+	const FVector WorldSurfaceNormal,
+	const FVector SourceWidthAxis,
+	const FVector SourceHeightAxis,
+	const float InSourceWidth,
+	const float InSourceHeight,
+	AActor* InSourceActorToIgnore)
+{
 	ClearFlow();
 
 	const FVector RequestedNormal = WorldSurfaceNormal.GetSafeNormal();
-	if (!GetWorld() || RequestedNormal.IsNearlyZero() || WorldLocation.ContainsNaN())
+	if (!GetWorld()
+		|| RequestedNormal.IsNearlyZero()
+		|| RequestedNormal.ContainsNaN()
+		|| WorldLocation.ContainsNaN())
 	{
 		return false;
 	}
@@ -88,44 +140,80 @@ bool UVeilstoneSurfaceFlowComponent::InitializeSource(
 
 	SourceWorldPosition = SourceHit.ImpactPoint + SourceSurfaceNormal * FMath::Max(0.0f, SurfaceOffset);
 	SourceWidth = FMath::Max(0.0f, InSourceWidth);
+	SourceHeight = FMath::Max(0.0f, InSourceHeight);
 	bSourceInitialized = true;
 
-	FVector SourceLateral = FVector::CrossProduct(FVector::UpVector, SourceSurfaceNormal).GetSafeNormal();
-	if (SourceLateral.IsNearlyZero())
+	FVector SourceLateral = FVector::VectorPlaneProject(SourceWidthAxis, SourceSurfaceNormal).GetSafeNormal();
+	FVector SourceVertical = FVector::VectorPlaneProject(SourceHeightAxis, SourceSurfaceNormal).GetSafeNormal();
+	if (SourceLateral.IsNearlyZero()
+		|| SourceLateral.ContainsNaN()
+		|| SourceVertical.IsNearlyZero()
+		|| SourceVertical.ContainsNaN()
+		|| FMath::Abs(FVector::DotProduct(SourceLateral, SourceVertical)) > 0.95f)
 	{
-		FVector UnusedTangent;
-		BuildStableSurfaceBasis(SourceSurfaceNormal, SourceLateral, UnusedTangent);
+		BuildStableSurfaceBasis(SourceSurfaceNormal, SourceLateral, SourceVertical);
 	}
 
 	const float SafeGridSize = FMath::Max(10.0f, GridSize);
-	const int32 SourceSampleCount = FMath::Clamp(
+	int32 WidthSampleCount = FMath::Clamp(
 		FMath::CeilToInt(SourceWidth / SafeGridSize) + 1,
 		1,
 		FMath::Max(1, FMath::Min(MaxCells, 9)));
-	for (int32 SampleIndex = 0; SampleIndex < SourceSampleCount; ++SampleIndex)
+	int32 HeightSampleCount = SourceHeight > KINDA_SMALL_NUMBER
+		? FMath::Clamp(
+			FMath::CeilToInt(SourceHeight / SafeGridSize) + 1,
+			1,
+			FMath::Max(1, FMath::Min(MaxCells, 9)))
+		: 1;
+	const int32 MaximumSourceCells = FMath::Max(1, FMath::Min(MaxCells, 25));
+	while (WidthSampleCount * HeightSampleCount > MaximumSourceCells)
 	{
-		const float SampleAlpha = SourceSampleCount > 1
-			? static_cast<float>(SampleIndex) / static_cast<float>(SourceSampleCount - 1)
-			: 0.5f;
-		const float LateralOffset = FMath::Lerp(-SourceWidth * 0.5f, SourceWidth * 0.5f, SampleAlpha);
-		const FVector SamplePosition = SourceWorldPosition + SourceLateral * LateralOffset;
-
-		FHitResult SampleHit;
-		if (!FindInitialSourceSupport(
-			SamplePosition,
-			SourceSurfaceNormal,
-			FMath::Max(SurfaceProbeDepth, GridSize),
-			SampleHit))
+		if (WidthSampleCount >= HeightSampleCount && WidthSampleCount > 1)
 		{
-			continue;
+			--WidthSampleCount;
 		}
-
-		const FVector SupportedPosition =
-			SampleHit.ImpactPoint + SampleHit.ImpactNormal.GetSafeNormal() * FMath::Max(0.0f, SurfaceOffset);
-		const int32 CellIndex = FindOrAddCell(SupportedPosition, SampleHit.ImpactNormal, false);
-		if (CellIndex != INDEX_NONE)
+		else if (HeightSampleCount > 1)
 		{
-			SourceCellKeys.AddUnique(FlowCells[CellIndex].Key);
+			--HeightSampleCount;
+		}
+		else
+		{
+			break;
+		}
+	}
+
+	for (int32 HeightIndex = 0; HeightIndex < HeightSampleCount; ++HeightIndex)
+	{
+		const float HeightAlpha = HeightSampleCount > 1
+			? static_cast<float>(HeightIndex) / static_cast<float>(HeightSampleCount - 1)
+			: 0.5f;
+		const float VerticalOffset = FMath::Lerp(-SourceHeight * 0.5f, SourceHeight * 0.5f, HeightAlpha);
+		for (int32 WidthIndex = 0; WidthIndex < WidthSampleCount; ++WidthIndex)
+		{
+			const float WidthAlpha = WidthSampleCount > 1
+				? static_cast<float>(WidthIndex) / static_cast<float>(WidthSampleCount - 1)
+				: 0.5f;
+			const float LateralOffset = FMath::Lerp(-SourceWidth * 0.5f, SourceWidth * 0.5f, WidthAlpha);
+			const FVector SamplePosition =
+				SourceWorldPosition + SourceLateral * LateralOffset + SourceVertical * VerticalOffset;
+
+			FHitResult SampleHit;
+			if (!FindInitialSourceSupport(
+				SamplePosition,
+				SourceSurfaceNormal,
+				FMath::Max(SurfaceProbeDepth, GridSize),
+				SampleHit))
+			{
+				continue;
+			}
+
+			const FVector SupportedPosition =
+				SampleHit.ImpactPoint + SampleHit.ImpactNormal.GetSafeNormal() * FMath::Max(0.0f, SurfaceOffset);
+			const int32 CellIndex = FindOrAddCell(SupportedPosition, SampleHit.ImpactNormal, false);
+			if (CellIndex != INDEX_NONE)
+			{
+				SourceCellKeys.AddUnique(FlowCells[CellIndex].Key);
+			}
 		}
 	}
 
@@ -195,6 +283,7 @@ void UVeilstoneSurfaceFlowComponent::ClearFlow()
 	SourceWorldPosition = FVector::ZeroVector;
 	SourceSurfaceNormal = FVector::UpVector;
 	SourceWidth = 0.0f;
+	SourceHeight = 0.0f;
 	NextCellId = 0;
 	RemainingSettlingSteps = 0;
 	bSourceInitialized = false;

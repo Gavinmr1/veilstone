@@ -30,6 +30,16 @@ public:
 		float InSourceWidth,
 		AActor* InSourceActorToIgnore);
 
+	/** Finds and samples a two-dimensional source aperture using explicit surface-tangent axes. */
+	bool InitializeSourceArea(
+		FVector WorldLocation,
+		FVector WorldSurfaceNormal,
+		FVector SourceWidthAxis,
+		FVector SourceHeightAxis,
+		float InSourceWidth,
+		float InSourceHeight,
+		AActor* InSourceActorToIgnore);
+
 	/** Begins fixed-step material injection and simulation. */
 	UFUNCTION(BlueprintCallable, Category="Elements|Surface Flow")
 	void StartSource();
@@ -51,6 +61,9 @@ public:
 	float GetGridSize() const { return FMath::Max(10.0f, GridSize); }
 	uint32 GetFlowRevision() const { return FlowRevision; }
 	FOnVeilstoneSurfaceFlowUpdated& OnFlowUpdated() { return FlowUpdatedDelegate; }
+
+	/** Applies a bounded native tuning profile without changing Blueprint editability. */
+	void ApplyTuningProfile(const FVeilstoneSurfaceFlowTuning& Tuning);
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -160,6 +173,7 @@ private:
 	FVector SourceWorldPosition = FVector::ZeroVector;
 	FVector SourceSurfaceNormal = FVector::UpVector;
 	float SourceWidth = 0.0f;
+	float SourceHeight = 0.0f;
 	int32 NextCellId = 0;
 	int32 RemainingSettlingSteps = 0;
 	uint32 FlowRevision = 0;
