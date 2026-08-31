@@ -6,8 +6,10 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
+#include "Elements/Flow/VeilstoneElementFlowSubsystem.h"
 #include "Elements/Flow/VeilstoneSurfaceFlowComponent.h"
 #include "Elements/Flow/VeilstoneSurfaceFlowTypes.h"
+#include "Elements/Magma/VeilstoneMagmaFlow.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -153,6 +155,7 @@ void AVeilstoneWaterFlow::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(ForceTimerHandle);
 	GetWorldTimerManager().ClearTimer(DrainTimerHandle);
+	UnregisterActiveFlow();
 	if (SurfaceFlowComponent)
 	{
 		SurfaceFlowComponent->OnFlowUpdated().RemoveAll(this);
@@ -264,6 +267,7 @@ void AVeilstoneWaterFlow::StartInitializedFlow()
 	DrainElapsed = 0.0f;
 	UpdateMaterialParameters(0.0f);
 	SurfaceFlowComponent->StartSource();
+	RegisterActiveFlow();
 	StartForceTimer();
 	RebuildVisualInstances(true);
 	OnWaterStarted();
@@ -610,6 +614,81 @@ void AVeilstoneWaterFlow::ApplyWaterForces()
 			PhysicsComponent->AddImpulse(WaterForce * SafeInterval, NAME_None, false);
 		}
 	}
+
+	ProcessMagmaContacts(SafeInterval);
+}
+
+void AVeilstoneWaterFlow::ProcessMagmaContacts(const float StepDuration)
+{
+	UWorld* World = GetWorld();
+	if (!World
+		|| !SurfaceFlowComponent
+		|| bHasStopped
+		|| !FMath::IsFinite(StepDuration)
+		|| StepDuration <= 0.0f)
+	{
+		return;
+	}
+
+	UVeilstoneElementFlowSubsystem* FlowSubsystem = World->GetSubsystem<UVeilstoneElementFlowSubsystem>();
+	if (!FlowSubsystem)
+	{
+		return;
+	}
+
+	TArray<AActor*> RegisteredMagmaActors;
+	FlowSubsystem->GetFlowActorsOfClass(AVeilstoneMagmaFlow::StaticClass(), RegisteredMagmaActors);
+	if (RegisteredMagmaActors.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<FVeilstoneSurfaceFlowCell> ActiveWaterCells;
+	SurfaceFlowComponent->GetActiveFlowCells(ActiveWaterCells);
+	if (ActiveWaterCells.IsEmpty())
+	{
+		return;
+	}
+
+	const float DrainStrength = GetDrainStrength();
+	const float SafeContactRadiusScale = FMath::IsFinite(MagmaContactRadiusScale)
+		? FMath::Clamp(MagmaContactRadiusScale, 0.1f, 1.0f)
+		: 0.70f;
+	const float ContactRadius = SurfaceFlowComponent->GetGridSize() * SafeContactRadiusScale;
+	const int32 SampleCount = FMath::Min(
+		ActiveWaterCells.Num(),
+		FMath::Max(1, MaxMagmaInteractionCells));
+	for (int32 SampleIndex = 0; SampleIndex < SampleCount; ++SampleIndex)
+	{
+		const int32 CellIndex = FMath::Min(
+			ActiveWaterCells.Num() - 1,
+			FMath::FloorToInt(static_cast<float>(SampleIndex) * ActiveWaterCells.Num() / SampleCount));
+		const FVeilstoneSurfaceFlowCell& WaterCell = ActiveWaterCells[CellIndex];
+		if (!FMath::IsFinite(WaterCell.MaterialAmount)
+			|| WaterCell.WorldPosition.ContainsNaN())
+		{
+			continue;
+		}
+
+		const float WaterFill = FMath::Clamp(WaterCell.MaterialAmount * DrainStrength, 0.0f, 1.0f);
+		if (WaterFill < FMath::Max(0.0f, MinimumWaterFillForMagmaContact))
+		{
+			continue;
+		}
+
+		for (AActor* RegisteredMagmaActor : RegisteredMagmaActors)
+		{
+			AVeilstoneMagmaFlow* MagmaFlow = Cast<AVeilstoneMagmaFlow>(RegisteredMagmaActor);
+			if (IsValid(MagmaFlow))
+			{
+				MagmaFlow->ApplyWaterContactAtLocation(
+					WaterCell.WorldPosition,
+					WaterFill,
+					ContactRadius,
+					StepDuration);
+			}
+		}
+	}
 }
 
 void AVeilstoneWaterFlow::UpdateDrain()
@@ -641,6 +720,7 @@ void AVeilstoneWaterFlow::FinishDrain()
 	bHasStopped = true;
 	GetWorldTimerManager().ClearTimer(ForceTimerHandle);
 	GetWorldTimerManager().ClearTimer(DrainTimerHandle);
+	UnregisterActiveFlow();
 	UpdateMaterialParameters(1.0f);
 	SurfaceFlowComponent->ClearFlow();
 	WaterSurfaceInstances->ClearInstances();
@@ -663,4 +743,26 @@ float AVeilstoneWaterFlow::GetDrainStrength() const
 		DrainElapsed / FMath::Max(0.01f, PostSourceDrainDuration),
 		0.0f,
 		1.0f);
+}
+
+void AVeilstoneWaterFlow::RegisterActiveFlow()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UVeilstoneElementFlowSubsystem* FlowSubsystem = World->GetSubsystem<UVeilstoneElementFlowSubsystem>())
+		{
+			FlowSubsystem->RegisterFlowActor(this);
+		}
+	}
+}
+
+void AVeilstoneWaterFlow::UnregisterActiveFlow()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UVeilstoneElementFlowSubsystem* FlowSubsystem = World->GetSubsystem<UVeilstoneElementFlowSubsystem>())
+		{
+			FlowSubsystem->UnregisterFlowActor(this);
+		}
+	}
 }

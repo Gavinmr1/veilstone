@@ -307,6 +307,70 @@ void UVeilstoneSurfaceFlowComponent::GetActiveFlowCells(
 	}
 }
 
+void UVeilstoneSurfaceFlowComponent::FindActiveCellsWithinRadius(
+	const FVector WorldLocation,
+	const float Radius,
+	const int32 MaxResults,
+	TArray<FVeilstoneSurfaceFlowCell>& OutCells) const
+{
+	OutCells.Reset();
+	if (WorldLocation.ContainsNaN() || Radius < 0.0f || MaxResults <= 0 || FlowCells.IsEmpty())
+	{
+		return;
+	}
+
+	constexpr int32 MaxSpatialQueryKeyRadius = 8;
+	const float SafeGridSize = FMath::Max(10.0f, GridSize);
+	const float RadiusSquared = FMath::Square(Radius);
+	const int32 KeyRadius = FMath::Clamp(
+		FMath::CeilToInt(Radius / SafeGridSize) + 1,
+		0,
+		MaxSpatialQueryKeyRadius);
+	const FIntVector CenterKey = MakeCellKey(WorldLocation);
+	for (int32 X = -KeyRadius; X <= KeyRadius; ++X)
+	{
+		for (int32 Y = -KeyRadius; Y <= KeyRadius; ++Y)
+		{
+			for (int32 Z = -KeyRadius; Z <= KeyRadius; ++Z)
+			{
+				const FIntVector CandidateKey = CenterKey + FIntVector(X, Y, Z);
+				const int32* CellIndex = CellIndexByKey.Find(CandidateKey);
+				if (!CellIndex || !FlowCells.IsValidIndex(*CellIndex))
+				{
+					continue;
+				}
+
+				const FVeilstoneSurfaceFlowCell& Cell = FlowCells[*CellIndex];
+				if (Cell.MaterialAmount < FMath::Max(0.0f, MinimumFlowAmount)
+					|| FVector::DistSquared(Cell.WorldPosition, WorldLocation) > RadiusSquared)
+				{
+					continue;
+				}
+
+				OutCells.Add(Cell);
+				if (OutCells.Num() >= MaxResults)
+				{
+					return;
+				}
+			}
+		}
+	}
+}
+
+bool UVeilstoneSurfaceFlowComponent::GetCellBySpatialKey(
+	const FIntVector SpatialKey,
+	FVeilstoneSurfaceFlowCell& OutCell) const
+{
+	const int32* CellIndex = CellIndexByKey.Find(SpatialKey);
+	if (!CellIndex || !FlowCells.IsValidIndex(*CellIndex))
+	{
+		return false;
+	}
+
+	OutCell = FlowCells[*CellIndex];
+	return true;
+}
+
 void UVeilstoneSurfaceFlowComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ClearFlow();

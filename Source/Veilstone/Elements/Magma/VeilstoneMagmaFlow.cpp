@@ -6,15 +6,18 @@
 #include "Combat/VeilstoneDamageableTarget.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
+#include "Elements/Flow/VeilstoneElementFlowSubsystem.h"
 #include "Elements/Flow/VeilstoneSurfaceFlowComponent.h"
 #include "Elements/Flow/VeilstoneSurfaceFlowTypes.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/RotationMatrix.h"
+#include "UObject/ConstructorHelpers.h"
 
 AVeilstoneMagmaFlow::AVeilstoneMagmaFlow()
 {
@@ -42,6 +45,23 @@ AVeilstoneMagmaFlow::AVeilstoneMagmaFlow()
 	MagmaFallInstances->SetCanEverAffectNavigation(false);
 	MagmaFallInstances->SetCastShadow(false);
 	MagmaFallInstances->SetNumCustomDataFloats(1);
+
+	SolidifiedRockInstances = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SolidifiedRockInstances"));
+	SolidifiedRockInstances->SetupAttachment(SceneRoot);
+	SolidifiedRockInstances->SetMobility(EComponentMobility::Movable);
+	SolidifiedRockInstances->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	SolidifiedRockInstances->SetCollisionObjectType(ECC_WorldStatic);
+	SolidifiedRockInstances->SetCollisionResponseToAllChannels(ECR_Block);
+	SolidifiedRockInstances->SetGenerateOverlapEvents(false);
+	SolidifiedRockInstances->SetSimulatePhysics(false);
+	SolidifiedRockInstances->SetCanEverAffectNavigation(false);
+	SolidifiedRockInstances->SetCastShadow(true);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RockMeshFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (RockMeshFinder.Succeeded())
+	{
+		SolidifiedRockInstances->SetStaticMesh(RockMeshFinder.Object);
+	}
 }
 
 void AVeilstoneMagmaFlow::BeginPlay()
@@ -60,6 +80,8 @@ void AVeilstoneMagmaFlow::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(DamageTimerHandle);
 	GetWorldTimerManager().ClearTimer(CoolingTimerHandle);
+	GetWorldTimerManager().ClearTimer(RockCleanupTimerHandle);
+	UnregisterActiveFlow();
 	if (SurfaceFlowComponent)
 	{
 		SurfaceFlowComponent->OnFlowUpdated().RemoveAll(this);
@@ -156,6 +178,117 @@ void AVeilstoneMagmaFlow::StopFlowForTesting()
 	OnPortalClosed();
 }
 
+void AVeilstoneMagmaFlow::ApplyWaterContactAtLocation(
+	const FVector ContactLocation,
+	const float WaterFill,
+	const float ContactRadius,
+	const float ContactDuration)
+{
+	if (!bHasStarted
+		|| bHasStopped
+		|| !SurfaceFlowComponent
+		|| ContactLocation.ContainsNaN()
+		|| !FMath::IsFinite(WaterFill)
+		|| !FMath::IsFinite(ContactRadius)
+		|| !FMath::IsFinite(ContactDuration)
+		|| WaterFill <= 0.0f
+		|| ContactRadius <= 0.0f
+		|| ContactDuration <= 0.0f)
+	{
+		return;
+	}
+
+	TArray<FVeilstoneSurfaceFlowCell> NearbyMagmaCells;
+	SurfaceFlowComponent->FindActiveCellsWithinRadius(
+		ContactLocation,
+		ContactRadius,
+		FMath::Max(1, MaxWaterContactCellsPerSample),
+		NearbyMagmaCells);
+	const float SafeWaterCoolingRate = FMath::IsFinite(WaterCoolingRate)
+		? FMath::Max(0.0f, WaterCoolingRate)
+		: 1.25f;
+	const float CoolingAmount = SafeWaterCoolingRate * ContactDuration;
+	if (CoolingAmount <= 0.0f)
+	{
+		return;
+	}
+
+	bool bSolidifiedAnyCell = false;
+	for (const FVeilstoneSurfaceFlowCell& MagmaCell : NearbyMagmaCells)
+	{
+		if (IsCellSolidified(MagmaCell.Key))
+		{
+			continue;
+		}
+
+		if (!FMath::IsFinite(MagmaCell.MaterialAmount)
+			|| MagmaCell.WorldPosition.ContainsNaN())
+		{
+			continue;
+		}
+
+		const float MagmaFill = FMath::Clamp(MagmaCell.MaterialAmount, 0.0f, 1.0f);
+		if (MagmaFill < FMath::Max(0.0f, MinimumMagmaFillForWaterCooling))
+		{
+			continue;
+		}
+
+		const float ProximityWeight = 1.0f - FMath::Clamp(
+			FVector::Distance(ContactLocation, MagmaCell.WorldPosition) / ContactRadius,
+			0.0f,
+			1.0f);
+		const float ContactStrength = FMath::Clamp(WaterFill, 0.0f, 1.0f)
+			* MagmaFill
+			* ProximityWeight;
+		if (!FMath::IsFinite(ContactStrength) || ContactStrength <= KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+
+		FVeilstoneMagmaCellThermalState& ThermalState = MagmaCellThermalStates.FindOrAdd(MagmaCell.Key);
+		ThermalState.WorldPosition = MagmaCell.WorldPosition;
+		ThermalState.SurfaceNormal = MagmaCell.SurfaceNormal.GetSafeNormal();
+		if (ThermalState.Phase == EVeilstoneMagmaCellThermalPhase::Hot)
+		{
+			ThermalState.Phase = EVeilstoneMagmaCellThermalPhase::CoolingFromWater;
+			OnMagmaWaterContact(MagmaCell.WorldPosition, ContactStrength);
+			if (!IsValid(this))
+			{
+				return;
+			}
+		}
+
+		const float PreviousCooling = FMath::IsFinite(ThermalState.AccumulatedWaterCooling)
+			? FMath::Max(0.0f, ThermalState.AccumulatedWaterCooling)
+			: 0.0f;
+		ThermalState.AccumulatedWaterCooling = FMath::Max(
+			0.0f,
+			PreviousCooling + ContactStrength * CoolingAmount);
+		const float SafeSolidificationThreshold = FMath::IsFinite(SolidificationThreshold)
+			? FMath::Max(KINDA_SMALL_NUMBER, SolidificationThreshold)
+			: 1.0f;
+		if (ThermalState.AccumulatedWaterCooling < SafeSolidificationThreshold)
+		{
+			continue;
+		}
+
+		ThermalState.Phase = EVeilstoneMagmaCellThermalPhase::Solidified;
+		ThermalState.SolidifiedWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		bSolidifiedAnyCell = true;
+		OnMagmaCellSolidified(MagmaCell.WorldPosition);
+		if (!IsValid(this))
+		{
+			return;
+		}
+	}
+
+	if (bSolidifiedAnyCell)
+	{
+		RebuildVisualInstances(true);
+		ScheduleRockCleanup();
+	}
+}
+
 void AVeilstoneMagmaFlow::StartInitializedFlow()
 {
 	if (bHasStarted || !SurfaceFlowComponent)
@@ -168,6 +301,7 @@ void AVeilstoneMagmaFlow::StartInitializedFlow()
 	CoolingElapsed = 0.0f;
 	UpdateMaterialParameters(0.0f);
 	SurfaceFlowComponent->StartSource();
+	RegisterActiveFlow();
 	StartDamageTimer();
 	RebuildVisualInstances(true);
 	OnMagmaStarted();
@@ -175,6 +309,11 @@ void AVeilstoneMagmaFlow::StartInitializedFlow()
 
 void AVeilstoneMagmaFlow::InitializeVisualMaterial()
 {
+	if (CooledRockMaterial && SolidifiedRockInstances)
+	{
+		SolidifiedRockInstances->SetMaterial(0, CooledRockMaterial);
+	}
+
 	if (MagmaMaterialInstance)
 	{
 		return;
@@ -206,7 +345,7 @@ void AVeilstoneMagmaFlow::HandleFlowUpdated()
 
 void AVeilstoneMagmaFlow::RebuildVisualInstances(const bool bForceUpdate)
 {
-	if (!SurfaceFlowComponent || !MagmaSurfaceInstances || !MagmaFallInstances)
+	if (!SurfaceFlowComponent || !MagmaSurfaceInstances || !MagmaFallInstances || !SolidifiedRockInstances)
 	{
 		return;
 	}
@@ -220,6 +359,7 @@ void AVeilstoneMagmaFlow::RebuildVisualInstances(const bool bForceUpdate)
 	LastRenderedFlowRevision = FlowRevision;
 	MagmaSurfaceInstances->ClearInstances();
 	MagmaFallInstances->ClearInstances();
+	SolidifiedRockInstances->ClearInstances();
 
 	TArray<FVeilstoneSurfaceFlowCell> ActiveCells;
 	SurfaceFlowComponent->GetActiveFlowCells(ActiveCells);
@@ -231,9 +371,17 @@ void AVeilstoneMagmaFlow::RebuildVisualInstances(const bool bForceUpdate)
 	FallTransforms.Reserve(ActiveCells.Num());
 	SurfaceFillValues.Reserve(ActiveCells.Num());
 	FallFillValues.Reserve(ActiveCells.Num());
-	const float GridSize = SurfaceFlowComponent->GetGridSize();
+	const float RequestedGridSize = SurfaceFlowComponent->GetGridSize();
+	const float GridSize = FMath::IsFinite(RequestedGridSize)
+		? FMath::Max(10.0f, RequestedGridSize)
+		: 50.0f;
 	for (const FVeilstoneSurfaceFlowCell& Cell : ActiveCells)
 	{
+		if (IsCellSolidified(Cell.Key))
+		{
+			continue;
+		}
+
 		const float FillAlpha = FMath::Clamp(Cell.MaterialAmount, 0.0f, 1.0f);
 		const float VisualFillAlpha = FMath::Sqrt(FillAlpha);
 		if (Cell.bFallingTransition)
@@ -299,6 +447,41 @@ void AVeilstoneMagmaFlow::RebuildVisualInstances(const bool bForceUpdate)
 				FallFillValues[InstanceIndex],
 				InstanceIndex == FallFillValues.Num() - 1);
 		}
+	}
+
+	TArray<FTransform> RockTransforms;
+	RockTransforms.Reserve(MagmaCellThermalStates.Num());
+	const float RockThickness = FMath::IsFinite(SolidifiedRockThickness)
+		? FMath::Max(1.0f, SolidifiedRockThickness)
+		: 15.0f;
+	const float SafeRockOverlapScale = FMath::IsFinite(SolidifiedRockOverlapScale)
+		? FMath::Max(1.0f, SolidifiedRockOverlapScale)
+		: 1.05f;
+	const float RockFootprint = GridSize * SafeRockOverlapScale;
+	for (const TPair<FIntVector, FVeilstoneMagmaCellThermalState>& ThermalStatePair : MagmaCellThermalStates)
+	{
+		const FVeilstoneMagmaCellThermalState& ThermalState = ThermalStatePair.Value;
+		if (ThermalState.Phase != EVeilstoneMagmaCellThermalPhase::Solidified)
+		{
+			continue;
+		}
+
+		const FVector SafeNormal = ThermalState.SurfaceNormal.GetSafeNormal();
+		if (SafeNormal.IsNearlyZero()
+			|| SafeNormal.ContainsNaN()
+			|| ThermalState.WorldPosition.ContainsNaN())
+		{
+			continue;
+		}
+
+		RockTransforms.Emplace(
+			FRotationMatrix::MakeFromZ(SafeNormal).ToQuat(),
+			ThermalState.WorldPosition + SafeNormal * (RockThickness * 0.5f),
+			FVector(RockFootprint, RockFootprint, RockThickness) / 100.0f);
+	}
+	if (!RockTransforms.IsEmpty())
+	{
+		SolidifiedRockInstances->AddInstances(RockTransforms, false, true, false);
 	}
 }
 
@@ -371,7 +554,8 @@ void AVeilstoneMagmaFlow::ApplyMagmaDamage()
 		FVector(GridSize * 0.52f, GridSize * 0.52f, DamageHalfHeight));
 	for (const FVeilstoneSurfaceFlowCell& Cell : ActiveCells)
 	{
-		if (Cell.MaterialAmount < FMath::Max(0.0f, MinimumDamageFill))
+		if (IsCellSolidified(Cell.Key)
+			|| Cell.MaterialAmount < FMath::Max(0.0f, MinimumDamageFill))
 		{
 			continue;
 		}
@@ -463,13 +647,170 @@ void AVeilstoneMagmaFlow::FinishCooling()
 	bDamageActive = false;
 	GetWorldTimerManager().ClearTimer(DamageTimerHandle);
 	GetWorldTimerManager().ClearTimer(CoolingTimerHandle);
+	UnregisterActiveFlow();
 	UpdateMaterialParameters(1.0f);
+	RemoveNonSolidThermalStates();
 	SurfaceFlowComponent->ClearFlow();
 	MagmaSurfaceInstances->ClearInstances();
 	MagmaFallInstances->ClearInstances();
+	RebuildVisualInstances(true);
 	OnMagmaStopped();
-	if (IsValid(this))
+	if (!IsValid(this))
+	{
+		return;
+	}
+
+	if (HasSolidifiedRock())
+	{
+		ScheduleRockCleanup();
+	}
+	else
 	{
 		Destroy();
+	}
+}
+
+bool AVeilstoneMagmaFlow::IsCellSolidified(const FIntVector CellKey) const
+{
+	const FVeilstoneMagmaCellThermalState* ThermalState = MagmaCellThermalStates.Find(CellKey);
+	return ThermalState && ThermalState->Phase == EVeilstoneMagmaCellThermalPhase::Solidified;
+}
+
+bool AVeilstoneMagmaFlow::HasSolidifiedRock() const
+{
+	for (const TPair<FIntVector, FVeilstoneMagmaCellThermalState>& ThermalStatePair : MagmaCellThermalStates)
+	{
+		if (ThermalStatePair.Value.Phase == EVeilstoneMagmaCellThermalPhase::Solidified)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void AVeilstoneMagmaFlow::RemoveNonSolidThermalStates()
+{
+	for (auto ThermalStateIterator = MagmaCellThermalStates.CreateIterator(); ThermalStateIterator; ++ThermalStateIterator)
+	{
+		if (ThermalStateIterator.Value().Phase != EVeilstoneMagmaCellThermalPhase::Solidified)
+		{
+			ThermalStateIterator.RemoveCurrent();
+		}
+	}
+}
+
+void AVeilstoneMagmaFlow::ScheduleRockCleanup()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(RockCleanupTimerHandle);
+	if (!HasSolidifiedRock())
+	{
+		if (bHasStopped)
+		{
+			Destroy();
+		}
+		return;
+	}
+
+	const float SafeLifetime = FMath::IsFinite(SolidifiedRockLifetime)
+		? FMath::Max(0.0f, SolidifiedRockLifetime)
+		: 20.0f;
+	if (SafeLifetime <= 0.0f)
+	{
+		HandleRockCleanup();
+		return;
+	}
+
+	double EarliestRemainingLifetime = SafeLifetime;
+	const double CurrentTime = World->GetTimeSeconds();
+	for (const TPair<FIntVector, FVeilstoneMagmaCellThermalState>& ThermalStatePair : MagmaCellThermalStates)
+	{
+		const FVeilstoneMagmaCellThermalState& ThermalState = ThermalStatePair.Value;
+		if (ThermalState.Phase == EVeilstoneMagmaCellThermalPhase::Solidified)
+		{
+			const double SolidifiedTime = FMath::IsFinite(ThermalState.SolidifiedWorldTime)
+				? ThermalState.SolidifiedWorldTime
+				: CurrentTime;
+			EarliestRemainingLifetime = FMath::Min(
+				EarliestRemainingLifetime,
+				FMath::Max(0.0, SafeLifetime - (CurrentTime - SolidifiedTime)));
+		}
+	}
+
+	GetWorldTimerManager().SetTimer(
+		RockCleanupTimerHandle,
+		this,
+		&AVeilstoneMagmaFlow::HandleRockCleanup,
+		FMath::Max(0.01f, static_cast<float>(EarliestRemainingLifetime)),
+		false);
+}
+
+void AVeilstoneMagmaFlow::HandleRockCleanup()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const double CurrentTime = World->GetTimeSeconds();
+	const float SafeLifetime = FMath::IsFinite(SolidifiedRockLifetime)
+		? FMath::Max(0.0f, SolidifiedRockLifetime)
+		: 20.0f;
+	bool bRemovedRock = false;
+	for (auto ThermalStateIterator = MagmaCellThermalStates.CreateIterator(); ThermalStateIterator; ++ThermalStateIterator)
+	{
+		const FVeilstoneMagmaCellThermalState& ThermalState = ThermalStateIterator.Value();
+		const double SolidifiedTime = FMath::IsFinite(ThermalState.SolidifiedWorldTime)
+			? ThermalState.SolidifiedWorldTime
+			: CurrentTime;
+		if (ThermalState.Phase == EVeilstoneMagmaCellThermalPhase::Solidified
+			&& (SafeLifetime <= 0.0f
+				|| CurrentTime - SolidifiedTime >= SafeLifetime - KINDA_SMALL_NUMBER))
+		{
+			ThermalStateIterator.RemoveCurrent();
+			bRemovedRock = true;
+		}
+	}
+
+	if (bRemovedRock)
+	{
+		RebuildVisualInstances(true);
+	}
+	if (HasSolidifiedRock())
+	{
+		ScheduleRockCleanup();
+	}
+	else if (bHasStopped)
+	{
+		Destroy();
+	}
+}
+
+void AVeilstoneMagmaFlow::RegisterActiveFlow()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UVeilstoneElementFlowSubsystem* FlowSubsystem = World->GetSubsystem<UVeilstoneElementFlowSubsystem>())
+		{
+			FlowSubsystem->RegisterFlowActor(this);
+		}
+	}
+}
+
+void AVeilstoneMagmaFlow::UnregisterActiveFlow()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UVeilstoneElementFlowSubsystem* FlowSubsystem = World->GetSubsystem<UVeilstoneElementFlowSubsystem>())
+		{
+			FlowSubsystem->UnregisterFlowActor(this);
+		}
 	}
 }

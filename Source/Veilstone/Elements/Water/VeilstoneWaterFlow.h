@@ -140,6 +140,15 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Water|Force", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float SourceDirectionBlend = 0.65f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Water|Magma Interaction", meta=(ClampMin="0.1"))
+	float MagmaContactRadiusScale = 0.70f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Water|Magma Interaction", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float MinimumWaterFillForMagmaContact = 0.08f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Water|Magma Interaction", meta=(ClampMin="1"))
+	int32 MaxMagmaInteractionCells = 128;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Water|Lifecycle", meta=(ClampMin="0.0", Units="s"))
 	float PostSourceDrainDuration = 2.5f;
 
@@ -160,9 +169,12 @@ private:
 	void UpdateMaterialParameters(float DrainAlpha);
 	void StartForceTimer();
 	void ApplyWaterForces();
+	void ProcessMagmaContacts(float StepDuration);
 	void UpdateDrain();
 	void FinishDrain();
 	float GetDrainStrength() const;
+	void RegisterActiveFlow();
+	void UnregisterActiveFlow();
 
 	FTimerHandle ForceTimerHandle;
 	FTimerHandle DrainTimerHandle;

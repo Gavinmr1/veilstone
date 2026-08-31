@@ -56,6 +56,16 @@ public:
 	UFUNCTION(BlueprintPure, Category="Elements|Surface Flow")
 	void GetActiveFlowCells(TArray<FVeilstoneSurfaceFlowCell>& OutCells) const;
 
+	/** Uses the quantized cell map for a bounded local active-cell query. */
+	void FindActiveCellsWithinRadius(
+		FVector WorldLocation,
+		float Radius,
+		int32 MaxResults,
+		TArray<FVeilstoneSurfaceFlowCell>& OutCells) const;
+
+	/** Returns the current cell stored at an exact quantized key. */
+	bool GetCellBySpatialKey(FIntVector SpatialKey, FVeilstoneSurfaceFlowCell& OutCell) const;
+
 	const TArray<FVeilstoneSurfaceFlowCell>& GetFlowCells() const { return FlowCells; }
 	bool IsSourceActive() const { return bSourceActive; }
 	float GetGridSize() const { return FMath::Max(10.0f, GridSize); }
