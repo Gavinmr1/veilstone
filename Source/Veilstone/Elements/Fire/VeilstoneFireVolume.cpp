@@ -7,6 +7,8 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Elements/Flow/VeilstoneElementFlowSubsystem.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -33,12 +35,22 @@ AVeilstoneFireVolume::AVeilstoneFireVolume()
 	FireVolume->OnComponentEndOverlap.AddDynamic(this, &AVeilstoneFireVolume::HandleVolumeEndOverlap);
 }
 
+void AVeilstoneFireVolume::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	GetWorldTimerManager().ClearTimer(DamageTimerHandle);
+	GetWorldTimerManager().ClearTimer(ReigniteTimerHandle);
+	OverlappingDamageTargets.Reset();
+	UnregisterActiveInteraction();
+
+	Super::EndPlay(EndPlayReason);
+}
+
 void AVeilstoneFireVolume::InitializeFromPortalTarget(
 	const FVeilstonePortalTarget& Target,
 	float PortalWidth,
 	float PortalHeight)
 {
-	if (!Target.bIsValid)
+	if (!Target.bIsValid || bHasStarted)
 	{
 		Destroy();
 		return;
@@ -59,7 +71,11 @@ void AVeilstoneFireVolume::InitializeFromPortalTarget(
 	FireVolume->SetBoxExtent(FVector(FireLength * 0.5f, FireWidth * 0.5f, FireHeight * 0.5f));
 	FireVolume->SetRelativeLocation(FVector(FireLength * 0.5f, 0.0f, 0.0f));
 	bHasStarted = true;
+	FireState = EVeilstoneFireState::Active;
+	AccumulatedWaterSuppression = 0.0f;
+	LastMeaningfulWaterContactTime = -1.0;
 	FireVolume->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	RegisterActiveInteraction();
 
 #if ENABLE_DRAW_DEBUG
 	if (bDebugDrawFireVolume)
@@ -100,17 +116,122 @@ void AVeilstoneFireVolume::InitializeFromPortalTarget(
 
 void AVeilstoneFireVolume::OnPortalClosed()
 {
-	if (bHasStopped)
+	if (FireState == EVeilstoneFireState::Stopped)
 	{
 		return;
 	}
 
-	bHasStopped = true;
+	FireState = EVeilstoneFireState::Stopped;
 	GetWorldTimerManager().ClearTimer(DamageTimerHandle);
+	GetWorldTimerManager().ClearTimer(ReigniteTimerHandle);
 	OverlappingDamageTargets.Reset();
 	FireVolume->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	UnregisterActiveInteraction();
 	OnFireStopped();
-	Destroy();
+	if (IsValid(this))
+	{
+		Destroy();
+	}
+}
+
+bool AVeilstoneFireVolume::EvaluateWaterContact(
+	const FVector WaterLocation,
+	const float WaterSampleRadius,
+	float& OutProximityWeight,
+	FVector& OutContactLocation) const
+{
+	OutProximityWeight = 0.0f;
+	OutContactLocation = FVector::ZeroVector;
+	if (!bHasStarted
+		|| FireState == EVeilstoneFireState::Stopped
+		|| !FireVolume
+		|| FireVolume->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+		|| WaterLocation.ContainsNaN()
+		|| !FMath::IsFinite(WaterSampleRadius)
+		|| WaterSampleRadius < 0.0f)
+	{
+		return false;
+	}
+
+	const FTransform VolumeTransform = FireVolume->GetComponentTransform();
+	const FVector LocalLocation = VolumeTransform.InverseTransformPosition(WaterLocation);
+	const FVector HalfExtents = FireVolume->GetUnscaledBoxExtent();
+	const FVector ClosestLocalLocation(
+		FMath::Clamp(LocalLocation.X, -HalfExtents.X, HalfExtents.X),
+		FMath::Clamp(LocalLocation.Y, -HalfExtents.Y, HalfExtents.Y),
+		FMath::Clamp(LocalLocation.Z, -HalfExtents.Z, HalfExtents.Z));
+	const bool bInsideVolume =
+		FMath::Abs(LocalLocation.X) <= HalfExtents.X
+		&& FMath::Abs(LocalLocation.Y) <= HalfExtents.Y
+		&& FMath::Abs(LocalLocation.Z) <= HalfExtents.Z;
+	const FVector ClosestWorldLocation = VolumeTransform.TransformPosition(ClosestLocalLocation);
+	const float DistanceToVolume = FVector::Distance(WaterLocation, ClosestWorldLocation);
+	if (!bInsideVolume
+		&& (WaterSampleRadius <= KINDA_SMALL_NUMBER || DistanceToVolume > WaterSampleRadius))
+	{
+		return false;
+	}
+
+	OutProximityWeight = bInsideVolume
+		? 1.0f
+		: 1.0f - FMath::Clamp(DistanceToVolume / WaterSampleRadius, 0.0f, 1.0f);
+	OutContactLocation = bInsideVolume ? WaterLocation : ClosestWorldLocation;
+	return OutProximityWeight > KINDA_SMALL_NUMBER && !OutContactLocation.ContainsNaN();
+}
+
+void AVeilstoneFireVolume::ApplyWaterSuppression(
+	const float ContactStrength,
+	const FVector ContactLocation,
+	const float ContactDuration)
+{
+	UWorld* World = GetWorld();
+	if (!World
+		|| !bHasStarted
+		|| FireState == EVeilstoneFireState::Stopped
+		|| !FMath::IsFinite(ContactStrength)
+		|| !FMath::IsFinite(ContactDuration)
+		|| ContactLocation.ContainsNaN()
+		|| ContactDuration <= 0.0f)
+	{
+		return;
+	}
+
+	const float SafeContactStrength = FMath::Clamp(ContactStrength, 0.0f, 1.0f);
+	if (SafeContactStrength < FMath::Clamp(MinimumMeaningfulWaterContactStrength, 0.0f, 1.0f))
+	{
+		return;
+	}
+
+	const double CurrentTime = World->GetTimeSeconds();
+	const double TimeSincePreviousContact = LastMeaningfulWaterContactTime >= 0.0
+		? CurrentTime - LastMeaningfulWaterContactTime
+		: TNumericLimits<double>::Max();
+	if (FireState == EVeilstoneFireState::Active
+		&& TimeSincePreviousContact > FMath::Max(0.02f, WaterContactContinuityGrace))
+	{
+		AccumulatedWaterSuppression = 0.0f;
+	}
+	LastMeaningfulWaterContactTime = CurrentTime;
+
+	if (FireState == EVeilstoneFireState::SuppressedByWater)
+	{
+		ScheduleReignite();
+		return;
+	}
+
+	const float SafeSuppressionRate = FMath::IsFinite(WaterSuppressionRate)
+		? FMath::Max(0.0f, WaterSuppressionRate)
+		: 2.0f;
+	AccumulatedWaterSuppression = FMath::Max(
+		0.0f,
+		AccumulatedWaterSuppression + SafeContactStrength * SafeSuppressionRate * ContactDuration);
+	const float SafeSuppressionThreshold = FMath::IsFinite(WaterSuppressionThreshold)
+		? FMath::Max(KINDA_SMALL_NUMBER, WaterSuppressionThreshold)
+		: 1.0f;
+	if (AccumulatedWaterSuppression >= SafeSuppressionThreshold)
+	{
+		EnterWaterSuppressedState(ContactLocation);
+	}
 }
 
 void AVeilstoneFireVolume::HandleVolumeBeginOverlap(
@@ -121,7 +242,10 @@ void AVeilstoneFireVolume::HandleVolumeBeginOverlap(
 	bool bFromSweep,
 	const FHitResult& SweepResult)
 {
-	if (!bHasStarted || bHasStopped || !OtherActor || OtherActor == this)
+	if (!bHasStarted
+		|| FireState == EVeilstoneFireState::Stopped
+		|| !OtherActor
+		|| OtherActor == this)
 	{
 		return;
 	}
@@ -145,7 +269,10 @@ void AVeilstoneFireVolume::HandleVolumeEndOverlap(
 
 void AVeilstoneFireVolume::RegisterEligibleOverlap(AActor* OtherActor)
 {
-	if (!bHasStarted || bHasStopped || !OtherActor || OtherActor == this)
+	if (!bHasStarted
+		|| FireState == EVeilstoneFireState::Stopped
+		|| !OtherActor
+		|| OtherActor == this)
 	{
 		return;
 	}
@@ -163,7 +290,7 @@ void AVeilstoneFireVolume::RegisterEligibleOverlap(AActor* OtherActor)
 
 void AVeilstoneFireVolume::RegisterExistingOverlaps()
 {
-	if (!bHasStarted || bHasStopped || !FireVolume)
+	if (!bHasStarted || FireState == EVeilstoneFireState::Stopped || !FireVolume)
 	{
 		return;
 	}
@@ -180,7 +307,7 @@ void AVeilstoneFireVolume::RegisterExistingOverlaps()
 
 void AVeilstoneFireVolume::ApplyFireDamage()
 {
-	if (bHasStopped || !FireVolume)
+	if (FireState != EVeilstoneFireState::Active || !FireVolume)
 	{
 		GetWorldTimerManager().ClearTimer(DamageTimerHandle);
 		return;
@@ -252,7 +379,7 @@ void AVeilstoneFireVolume::UpdateDamageTimerState()
 {
 	const bool bShouldRunTimer =
 		bHasStarted
-		&& !bHasStopped
+		&& FireState == EVeilstoneFireState::Active
 		&& DamagePerSecond > 0.0f
 		&& DamageInterval > 0.0f
 		&& !OverlappingDamageTargets.IsEmpty();
@@ -270,5 +397,95 @@ void AVeilstoneFireVolume::UpdateDamageTimerState()
 			&AVeilstoneFireVolume::ApplyFireDamage,
 			DamageInterval,
 			true);
+	}
+}
+
+void AVeilstoneFireVolume::EnterWaterSuppressedState(const FVector ContactLocation)
+{
+	if (FireState != EVeilstoneFireState::Active)
+	{
+		return;
+	}
+
+	FireState = EVeilstoneFireState::SuppressedByWater;
+	GetWorldTimerManager().ClearTimer(DamageTimerHandle);
+	ScheduleReignite();
+	OnFireSuppressed(ContactLocation);
+}
+
+void AVeilstoneFireVolume::ScheduleReignite()
+{
+	if (FireState != EVeilstoneFireState::SuppressedByWater)
+	{
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(ReigniteTimerHandle);
+	GetWorldTimerManager().SetTimer(
+		ReigniteTimerHandle,
+		this,
+		&AVeilstoneFireVolume::HandleReigniteTimer,
+		FMath::Max(0.05f, ReigniteDelay),
+		false);
+}
+
+void AVeilstoneFireVolume::HandleReigniteTimer()
+{
+	UWorld* World = GetWorld();
+	if (!World || FireState != EVeilstoneFireState::SuppressedByWater)
+	{
+		return;
+	}
+
+	const double CurrentTime = World->GetTimeSeconds();
+	const float SafeReigniteDelay = FMath::Max(0.05f, ReigniteDelay);
+	const double TimeSinceContact = LastMeaningfulWaterContactTime >= 0.0
+		? CurrentTime - LastMeaningfulWaterContactTime
+		: SafeReigniteDelay;
+	if (TimeSinceContact < SafeReigniteDelay - KINDA_SMALL_NUMBER)
+	{
+		GetWorldTimerManager().SetTimer(
+			ReigniteTimerHandle,
+			this,
+			&AVeilstoneFireVolume::HandleReigniteTimer,
+			FMath::Max(0.01f, static_cast<float>(SafeReigniteDelay - TimeSinceContact)),
+			false);
+		return;
+	}
+
+	FireState = EVeilstoneFireState::Active;
+	AccumulatedWaterSuppression = 0.0f;
+	LastMeaningfulWaterContactTime = -1.0;
+	OnFireReignited();
+	if (!IsValid(this) || FireState != EVeilstoneFireState::Active)
+	{
+		return;
+	}
+
+	RegisterExistingOverlaps();
+	UpdateDamageTimerState();
+}
+
+void AVeilstoneFireVolume::RegisterActiveInteraction()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UVeilstoneElementFlowSubsystem* InteractionSubsystem =
+			World->GetSubsystem<UVeilstoneElementFlowSubsystem>())
+		{
+			InteractionSubsystem->RegisterInteractionActor(this);
+		}
+	}
+}
+
+void AVeilstoneFireVolume::UnregisterActiveInteraction()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UVeilstoneElementFlowSubsystem* InteractionSubsystem =
+			World->GetSubsystem<UVeilstoneElementFlowSubsystem>())
+		{
+			InteractionSubsystem->UnregisterInteractionActor(this);
+		}
 	}
 }

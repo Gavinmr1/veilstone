@@ -149,6 +149,22 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Water|Magma Interaction", meta=(ClampMin="1"))
 	int32 MaxMagmaInteractionCells = 128;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Water|Fire Interaction", meta=(ClampMin="0.1"))
+	float FireContactRadiusScale = 0.55f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Water|Fire Interaction", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float MinimumWaterFillForFireContact = 0.08f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Water|Fire Interaction", meta=(ClampMin="1"))
+	int32 MaxFireInteractionCells = 128;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Water|Fire Interaction", meta=(ClampMin="1"))
+	int32 MaxFireInteractionActors = 32;
+
+	/** Approximate number of fully contacting Water-cell samples needed for full suppression strength. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Water|Fire Interaction", meta=(ClampMin="1.0"))
+	float FireContactSamplesForFullStrength = 2.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Elements|Water|Lifecycle", meta=(ClampMin="0.0", Units="s"))
 	float PostSourceDrainDuration = 2.5f;
 
@@ -170,6 +186,7 @@ private:
 	void StartForceTimer();
 	void ApplyWaterForces();
 	void ProcessMagmaContacts(float StepDuration);
+	void ProcessFireContacts(float StepDuration);
 	void UpdateDrain();
 	void FinishDrain();
 	float GetDrainStrength() const;

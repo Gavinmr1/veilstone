@@ -6,6 +6,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
+#include "Elements/Fire/VeilstoneFireVolume.h"
 #include "Elements/Flow/VeilstoneElementFlowSubsystem.h"
 #include "Elements/Flow/VeilstoneSurfaceFlowComponent.h"
 #include "Elements/Flow/VeilstoneSurfaceFlowTypes.h"
@@ -616,6 +617,7 @@ void AVeilstoneWaterFlow::ApplyWaterForces()
 	}
 
 	ProcessMagmaContacts(SafeInterval);
+	ProcessFireContacts(SafeInterval);
 }
 
 void AVeilstoneWaterFlow::ProcessMagmaContacts(const float StepDuration)
@@ -687,6 +689,123 @@ void AVeilstoneWaterFlow::ProcessMagmaContacts(const float StepDuration)
 					ContactRadius,
 					StepDuration);
 			}
+		}
+	}
+}
+
+void AVeilstoneWaterFlow::ProcessFireContacts(const float StepDuration)
+{
+	UWorld* World = GetWorld();
+	if (!World
+		|| !SurfaceFlowComponent
+		|| bHasStopped
+		|| !FMath::IsFinite(StepDuration)
+		|| StepDuration <= 0.0f)
+	{
+		return;
+	}
+
+	UVeilstoneElementFlowSubsystem* InteractionSubsystem =
+		World->GetSubsystem<UVeilstoneElementFlowSubsystem>();
+	if (!InteractionSubsystem)
+	{
+		return;
+	}
+
+	TArray<AActor*> RegisteredFireActors;
+	InteractionSubsystem->GetInteractionActorsOfClass(
+		AVeilstoneFireVolume::StaticClass(),
+		RegisteredFireActors,
+		FMath::Max(1, MaxFireInteractionActors));
+	if (RegisteredFireActors.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<FVeilstoneSurfaceFlowCell> ActiveWaterCells;
+	SurfaceFlowComponent->GetActiveFlowCells(ActiveWaterCells);
+	if (ActiveWaterCells.IsEmpty())
+	{
+		return;
+	}
+
+	const float DrainStrength = GetDrainStrength();
+	const float SafeContactRadiusScale = FMath::IsFinite(FireContactRadiusScale)
+		? FMath::Max(0.1f, FireContactRadiusScale)
+		: 0.55f;
+	const float ContactRadius = SurfaceFlowComponent->GetGridSize() * SafeContactRadiusScale;
+	const int32 SampleCount = FMath::Min(
+		ActiveWaterCells.Num(),
+		FMath::Max(1, MaxFireInteractionCells));
+	const float SamplesForFullStrength = FMath::IsFinite(FireContactSamplesForFullStrength)
+		? FMath::Max(1.0f, FireContactSamplesForFullStrength)
+		: 2.0f;
+
+	for (AActor* RegisteredFireActor : RegisteredFireActors)
+	{
+		AVeilstoneFireVolume* FireVolumeActor = Cast<AVeilstoneFireVolume>(RegisteredFireActor);
+		if (!IsValid(FireVolumeActor))
+		{
+			continue;
+		}
+
+		float AccumulatedContactStrength = 0.0f;
+		FVector WeightedContactLocation = FVector::ZeroVector;
+		for (int32 SampleIndex = 0; SampleIndex < SampleCount; ++SampleIndex)
+		{
+			const int32 CellIndex = FMath::Min(
+				ActiveWaterCells.Num() - 1,
+				FMath::FloorToInt(static_cast<float>(SampleIndex) * ActiveWaterCells.Num() / SampleCount));
+			const FVeilstoneSurfaceFlowCell& WaterCell = ActiveWaterCells[CellIndex];
+			if (!FMath::IsFinite(WaterCell.MaterialAmount) || WaterCell.WorldPosition.ContainsNaN())
+			{
+				continue;
+			}
+
+			const float WaterFill = FMath::Clamp(WaterCell.MaterialAmount * DrainStrength, 0.0f, 1.0f);
+			if (WaterFill < FMath::Clamp(MinimumWaterFillForFireContact, 0.0f, 1.0f))
+			{
+				continue;
+			}
+
+			float ProximityWeight = 0.0f;
+			FVector ContactLocation;
+			if (!FireVolumeActor->EvaluateWaterContact(
+					WaterCell.WorldPosition,
+					ContactRadius,
+					ProximityWeight,
+					ContactLocation))
+			{
+				continue;
+			}
+
+			const float SampleStrength = WaterFill * FMath::Clamp(ProximityWeight, 0.0f, 1.0f);
+			if (!FMath::IsFinite(SampleStrength) || SampleStrength <= KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+
+			AccumulatedContactStrength += SampleStrength;
+			WeightedContactLocation += ContactLocation * SampleStrength;
+		}
+
+		if (AccumulatedContactStrength <= KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+
+		const FVector AggregateContactLocation =
+			WeightedContactLocation / AccumulatedContactStrength;
+		const float AggregateContactStrength = FMath::Clamp(
+			AccumulatedContactStrength / SamplesForFullStrength,
+			0.0f,
+			1.0f);
+		if (!AggregateContactLocation.ContainsNaN())
+		{
+			FireVolumeActor->ApplyWaterSuppression(
+				AggregateContactStrength,
+				AggregateContactLocation,
+				StepDuration);
 		}
 	}
 }

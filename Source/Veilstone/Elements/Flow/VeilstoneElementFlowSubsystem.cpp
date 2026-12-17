@@ -4,45 +4,72 @@
 
 #include "GameFramework/Actor.h"
 
+void UVeilstoneElementFlowSubsystem::RegisterInteractionActor(AActor* InteractionActor)
+{
+	if (IsValid(InteractionActor) && InteractionActor->GetWorld() == GetWorld())
+	{
+		RegisteredInteractionActors.Add(InteractionActor);
+	}
+}
+
+void UVeilstoneElementFlowSubsystem::UnregisterInteractionActor(AActor* InteractionActor)
+{
+	if (InteractionActor)
+	{
+		RegisteredInteractionActors.Remove(TWeakObjectPtr<AActor>(InteractionActor));
+	}
+}
+
+void UVeilstoneElementFlowSubsystem::GetInteractionActorsOfClass(
+	const TSubclassOf<AActor> InteractionActorClass,
+	TArray<AActor*>& OutActors,
+	const int32 MaxResults)
+{
+	OutActors.Reset();
+	if (MaxResults <= 0)
+	{
+		return;
+	}
+
+	for (auto ActorIterator = RegisteredInteractionActors.CreateIterator(); ActorIterator; ++ActorIterator)
+	{
+		AActor* InteractionActor = ActorIterator->Get();
+		if (!IsValid(InteractionActor) || InteractionActor->GetWorld() != GetWorld())
+		{
+			ActorIterator.RemoveCurrent();
+			continue;
+		}
+
+		if (!InteractionActorClass || InteractionActor->IsA(InteractionActorClass))
+		{
+			OutActors.Add(InteractionActor);
+			if (OutActors.Num() >= MaxResults)
+			{
+				return;
+			}
+		}
+	}
+}
+
 void UVeilstoneElementFlowSubsystem::RegisterFlowActor(AActor* FlowActor)
 {
-	if (IsValid(FlowActor) && FlowActor->GetWorld() == GetWorld())
-	{
-		RegisteredFlowActors.Add(FlowActor);
-	}
+	RegisterInteractionActor(FlowActor);
 }
 
 void UVeilstoneElementFlowSubsystem::UnregisterFlowActor(AActor* FlowActor)
 {
-	if (FlowActor)
-	{
-		RegisteredFlowActors.Remove(TWeakObjectPtr<AActor>(FlowActor));
-	}
+	UnregisterInteractionActor(FlowActor);
 }
 
 void UVeilstoneElementFlowSubsystem::GetFlowActorsOfClass(
 	const TSubclassOf<AActor> FlowActorClass,
 	TArray<AActor*>& OutActors)
 {
-	OutActors.Reset();
-	for (auto ActorIterator = RegisteredFlowActors.CreateIterator(); ActorIterator; ++ActorIterator)
-	{
-		AActor* FlowActor = ActorIterator->Get();
-		if (!IsValid(FlowActor) || FlowActor->GetWorld() != GetWorld())
-		{
-			ActorIterator.RemoveCurrent();
-			continue;
-		}
-
-		if (!FlowActorClass || FlowActor->IsA(FlowActorClass))
-		{
-			OutActors.Add(FlowActor);
-		}
-	}
+	GetInteractionActorsOfClass(FlowActorClass, OutActors);
 }
 
 void UVeilstoneElementFlowSubsystem::Deinitialize()
 {
-	RegisteredFlowActors.Reset();
+	RegisteredInteractionActors.Reset();
 	Super::Deinitialize();
 }
