@@ -8,9 +8,16 @@
 #include "Components/SceneComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Elements/Flow/VeilstoneElementFlowSubsystem.h"
+#include "Elements/Ice/VeilstoneIceBlock.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
+
+namespace
+{
+	constexpr float HeatInterval = 0.1f;
+}
 
 AVeilstoneFireVolume::AVeilstoneFireVolume()
 {
@@ -39,6 +46,7 @@ void AVeilstoneFireVolume::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(DamageTimerHandle);
 	GetWorldTimerManager().ClearTimer(ReigniteTimerHandle);
+	GetWorldTimerManager().ClearTimer(HeatTimerHandle);
 	OverlappingDamageTargets.Reset();
 	UnregisterActiveInteraction();
 
@@ -76,6 +84,7 @@ void AVeilstoneFireVolume::InitializeFromPortalTarget(
 	LastMeaningfulWaterContactTime = -1.0;
 	FireVolume->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	RegisterActiveInteraction();
+	StartHeatTimer();
 
 #if ENABLE_DRAW_DEBUG
 	if (bDebugDrawFireVolume)
@@ -122,6 +131,7 @@ void AVeilstoneFireVolume::OnPortalClosed()
 	}
 
 	FireState = EVeilstoneFireState::Stopped;
+	GetWorldTimerManager().ClearTimer(HeatTimerHandle);
 	GetWorldTimerManager().ClearTimer(DamageTimerHandle);
 	GetWorldTimerManager().ClearTimer(ReigniteTimerHandle);
 	OverlappingDamageTargets.Reset();
@@ -400,6 +410,64 @@ void AVeilstoneFireVolume::UpdateDamageTimerState()
 	}
 }
 
+void AVeilstoneFireVolume::StartHeatTimer()
+{
+	if (FireState == EVeilstoneFireState::Active)
+	{
+		GetWorldTimerManager().SetTimer(HeatTimerHandle, this,
+			&AVeilstoneFireVolume::HeatOverlappingIce, HeatInterval, true);
+	}
+}
+
+void AVeilstoneFireVolume::HeatOverlappingIce()
+{
+	if (FireState != EVeilstoneFireState::Active || !FireVolume->IsQueryCollisionEnabled())
+	{
+		return;
+	}
+
+	// BlockAll Ice need not generate overlap events. Query its live collision, including released bodies.
+	const FVector Center = FireVolume->GetComponentLocation();
+	const FQuat Rotation = FireVolume->GetComponentQuat();
+	const FVector Extent = FireVolume->GetScaledBoxExtent();
+	const FBox LocalBox(-Extent, Extent);
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
+	TArray<FOverlapResult> Hits;
+	GetWorld()->OverlapMultiByObjectType(Hits, Center, Rotation, Objects,
+		FCollisionShape::MakeBox(Extent), FCollisionQueryParams(SCENE_QUERY_STAT(FireIce), false, this));
+
+	TSet<AVeilstoneIceBlock*> Heated;
+	for (const FOverlapResult& Hit : Hits)
+	{
+		if (!IsValid(this) || FireState != EVeilstoneFireState::Active || Heated.Num() >= 32)
+		{
+			break;
+		}
+		AVeilstoneIceBlock* Ice = Cast<AVeilstoneIceBlock>(Hit.GetActor());
+		if (!IsValid(Ice) || Hit.GetComponent() != Ice->GetRootComponent() || Heated.Contains(Ice))
+		{
+			continue;
+		}
+
+		// The shape query establishes contact. Project between the two bodies to locate the reaction.
+		FVector Contact = Center;
+		for (int32 Pass = 0; Pass < 4; ++Pass)
+		{
+			FVector OnIce;
+			if (Hit.GetComponent()->GetClosestPointOnCollision(Contact, OnIce) <= 0.0f)
+			{
+				break;
+			}
+			Contact = Center + Rotation.RotateVector(LocalBox.GetClosestPointTo(Rotation.UnrotateVector(OnIce - Center)));
+		}
+		Heated.Add(Ice);
+		Ice->ApplyFireContact(Contact, HeatInterval);
+	}
+}
+
 void AVeilstoneFireVolume::EnterWaterSuppressedState(const FVector ContactLocation)
 {
 	if (FireState != EVeilstoneFireState::Active)
@@ -408,6 +476,7 @@ void AVeilstoneFireVolume::EnterWaterSuppressedState(const FVector ContactLocati
 	}
 
 	FireState = EVeilstoneFireState::SuppressedByWater;
+	GetWorldTimerManager().ClearTimer(HeatTimerHandle);
 	GetWorldTimerManager().ClearTimer(DamageTimerHandle);
 	ScheduleReignite();
 	OnFireSuppressed(ContactLocation);
@@ -462,6 +531,7 @@ void AVeilstoneFireVolume::HandleReigniteTimer()
 		return;
 	}
 
+	StartHeatTimer();
 	RegisterExistingOverlaps();
 	UpdateDamageTimerState();
 }

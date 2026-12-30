@@ -10,6 +10,15 @@
 
 class UPrimitiveComponent;
 class UStaticMeshComponent;
+class AVeilstoneWaterFlow;
+
+UENUM(BlueprintType)
+enum class EVeilstoneIceMeltState : uint8
+{
+	Solid,
+	Melting,
+	Melted
+};
 
 /** Orientation of the portal surface that produced an elemental output. */
 UENUM(BlueprintType)
@@ -29,6 +38,15 @@ class VEILSTONE_API AVeilstoneIceBlock : public AActor
 
 public:
 	AVeilstoneIceBlock();
+
+	/** One full-strength step of confirmed Fire volume overlap. */
+	void ApplyFireContact(const FVector& ContactLocation, float Duration);
+
+	UFUNCTION(BlueprintImplementableEvent, Category="Elements|Ice|Presentation")
+	void OnIceMeltingStarted(FVector ContactLocation);
+
+	UFUNCTION(BlueprintImplementableEvent, Category="Elements|Ice|Presentation")
+	void OnIceMelted(FVector MeltLocation);
 
 	/** Starts the block emerging outward from a valid portal target. */
 	UFUNCTION(BlueprintCallable, Category="Elements|Ice")
@@ -64,7 +82,23 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Elements|Ice|Melting")
+	EVeilstoneIceMeltState MeltState = EVeilstoneIceMeltState::Solid;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Elements|Ice|Melting")
+	float MeltProgress = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Elements|Ice|Melting", meta=(ClampMin="0"))
+	float FireMeltRate = 0.75f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Elements|Ice|Melting", meta=(ClampMin="0.01"))
+	float MeltThreshold = 1.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Elements|Ice|Melting")
+	TSubclassOf<AVeilstoneWaterFlow> MeltWaterClass;
 
 	/** Root component and physical body used by the ice block. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
@@ -153,6 +187,7 @@ private:
 	void CompleteGrowth();
 	void BeginCleanup();
 	void FinishCleanup();
+	void CompleteMelt(const FVector& ContactLocation);
 
 	UFUNCTION()
 	void HandleIceMeshHit(
@@ -165,6 +200,7 @@ private:
 	FVector PortalSurfaceNormal = FVector::ZeroVector;
 	FVector PortalLocation = FVector::ZeroVector;
 	float ResolvedFinalLength = 0.0f;
+	float CurrentLength = 0.0f;
 	float GrowthElapsedTime = 0.0f;
 	bool bIsGrowing = false;
 	bool bHasBeenReleased = false;

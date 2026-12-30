@@ -106,9 +106,16 @@ bool UVeilstoneSurfaceFlowComponent::InitializeSourceArea(
 	const FVector SourceHeightAxis,
 	const float InSourceWidth,
 	const float InSourceHeight,
-	AActor* InSourceActorToIgnore)
+	AActor* InSourceActorToIgnore,
+	const TOptional<double> VolumeCm3)
 {
 	ClearFlow();
+
+	if (VolumeCm3.IsSet() && (!FMath::IsFinite(VolumeCm3.GetValue()) || VolumeCm3.GetValue() <= 0.0
+		|| !FMath::IsFinite(InSourceWidth) || !FMath::IsFinite(InSourceHeight) || !FMath::IsFinite(GridSize)))
+	{
+		return false;
+	}
 
 	const FVector RequestedNormal = WorldSurfaceNormal.GetSafeNormal();
 	if (!GetWorld()
@@ -155,6 +162,16 @@ bool UVeilstoneSurfaceFlowComponent::InitializeSourceArea(
 	}
 
 	const float SafeGridSize = FMath::Max(10.0f, GridSize);
+	if (VolumeCm3.IsSet())
+	{
+		// At most nine samples per axis. Keep the center and symmetric whole-grid offsets.
+		const auto CenteredSpan = [SafeGridSize](float Size)
+		{
+			return 2.f * SafeGridSize * FMath::FloorToInt(FMath::Min(4.f, 0.5f * Size / SafeGridSize));
+		};
+		SourceWidth = CenteredSpan(SourceWidth);
+		SourceHeight = CenteredSpan(SourceHeight);
+	}
 	int32 WidthSampleCount = FMath::Clamp(
 		FMath::CeilToInt(SourceWidth / SafeGridSize) + 1,
 		1,
@@ -182,18 +199,32 @@ bool UVeilstoneSurfaceFlowComponent::InitializeSourceArea(
 		}
 	}
 
+	if (VolumeCm3.IsSet())
+	{
+		WidthSampleCount -= (WidthSampleCount % 2 == 0) ? 1 : 0;
+		HeightSampleCount -= (HeightSampleCount % 2 == 0) ? 1 : 0;
+	}
+	const auto SampleOffset = [&](float Span, float Alpha)
+	{
+		const float Offset = FMath::Lerp(-Span * 0.5f, Span * 0.5f, Alpha);
+		if (!VolumeCm3.IsSet())
+		{
+			return Offset;
+		}
+		return FMath::Sign(Offset) * FMath::RoundToFloat(FMath::Abs(Offset) / SafeGridSize) * SafeGridSize;
+	};
 	for (int32 HeightIndex = 0; HeightIndex < HeightSampleCount; ++HeightIndex)
 	{
 		const float HeightAlpha = HeightSampleCount > 1
 			? static_cast<float>(HeightIndex) / static_cast<float>(HeightSampleCount - 1)
 			: 0.5f;
-		const float VerticalOffset = FMath::Lerp(-SourceHeight * 0.5f, SourceHeight * 0.5f, HeightAlpha);
+		const float VerticalOffset = SampleOffset(SourceHeight, HeightAlpha);
 		for (int32 WidthIndex = 0; WidthIndex < WidthSampleCount; ++WidthIndex)
 		{
 			const float WidthAlpha = WidthSampleCount > 1
 				? static_cast<float>(WidthIndex) / static_cast<float>(WidthSampleCount - 1)
 				: 0.5f;
-			const float LateralOffset = FMath::Lerp(-SourceWidth * 0.5f, SourceWidth * 0.5f, WidthAlpha);
+			const float LateralOffset = SampleOffset(SourceWidth, WidthAlpha);
 			const FVector SamplePosition =
 				SourceWorldPosition + SourceLateral * LateralOffset + SourceVertical * VerticalOffset;
 
@@ -232,6 +263,25 @@ bool UVeilstoneSurfaceFlowComponent::InitializeSourceArea(
 		return false;
 	}
 
+	// Only the unique, supported source cells exist before the first simulation step.
+	if (VolumeCm3.IsSet())
+	{
+		const double Grid = SafeGridSize;
+		const double Requested = VolumeCm3.GetValue() / (Grid * Grid * Grid);
+		const float Budget = static_cast<float>(FMath::Min(Requested, static_cast<double>(MaxCells)));
+		if (!FMath::IsFinite(Budget) || Budget <= 0.f)
+		{
+			ClearFlow();
+			return false;
+		}
+		const float Initial = FMath::Min(Budget, static_cast<float>(FlowCells.Num()));
+		RemainingMaterial = Budget - Initial;
+		for (FVeilstoneSurfaceFlowCell& Cell : FlowCells)
+		{
+			Cell.MaterialAmount = Initial / FlowCells.Num();
+		}
+	}
+
 	NotifyFlowUpdated();
 	return true;
 }
@@ -244,13 +294,24 @@ void UVeilstoneSurfaceFlowComponent::StartSource()
 	}
 
 	bSourceActive = true;
+	bRetainingMaterial = false;
 	RemainingSettlingSteps = 0;
 	EnsureSimulationTimer();
+}
+
+void UVeilstoneSurfaceFlowComponent::RetainFiniteMaterial()
+{
+	if (bSourceActive && IsFiniteSourceExhausted())
+	{
+		bSourceActive = false;
+		bRetainingMaterial = true;
+	}
 }
 
 void UVeilstoneSurfaceFlowComponent::StopSource()
 {
 	bSourceActive = false;
+	bRetainingMaterial = false;
 	if (!bSourceInitialized)
 	{
 		return;
@@ -279,6 +340,7 @@ void UVeilstoneSurfaceFlowComponent::ClearFlow()
 	FlowCells.Reset();
 	CellIndexByKey.Reset();
 	SourceCellKeys.Reset();
+	RemainingMaterial.Reset();
 	SourceActorToIgnore.Reset();
 	SourceWorldPosition = FVector::ZeroVector;
 	SourceSurfaceNormal = FVector::UpVector;
@@ -288,6 +350,7 @@ void UVeilstoneSurfaceFlowComponent::ClearFlow()
 	RemainingSettlingSteps = 0;
 	bSourceInitialized = false;
 	bSourceActive = false;
+	bRetainingMaterial = false;
 	if (bHadFlowData)
 	{
 		NotifyFlowUpdated();
@@ -393,7 +456,7 @@ void UVeilstoneSurfaceFlowComponent::RunSimulationStep()
 	}
 
 	const bool bTransferredMaterial = TransferMaterial(SafeInterval);
-	if (bInjectedMaterial || bTransferredMaterial)
+	if (bInjectedMaterial || bTransferredMaterial || (bSourceActive && IsFiniteSourceExhausted()))
 	{
 		NotifyFlowUpdated();
 	}
@@ -402,7 +465,7 @@ void UVeilstoneSurfaceFlowComponent::RunSimulationStep()
 		DrawFlowDebug();
 	}
 
-	if (bSourceActive)
+	if (bSourceActive || bRetainingMaterial)
 	{
 		return;
 	}
@@ -447,7 +510,15 @@ bool UVeilstoneSurfaceFlowComponent::InjectSourceMaterial(const float StepDurati
 		return false;
 	}
 
-	const float InjectedAmount = FMath::Max(0.0f, SourceInjectionRate) * FMath::Max(0.0f, StepDuration);
+	float InjectedAmount = FMath::Max(0.0f, SourceInjectionRate) * FMath::Max(0.0f, StepDuration);
+	if (RemainingMaterial.IsSet())
+	{
+		// Deposit a layer per step, with a minimum batch for narrow or partly supported sources.
+		// Raw material can stack while spreading. Gameplay and rendering clamp fill to one.
+		const int32 Batch = FMath::Max(ValidSourceIndices.Num(), MaxNewCellsPerStep);
+		InjectedAmount = FMath::Min(RemainingMaterial.GetValue(), static_cast<float>(Batch));
+		RemainingMaterial.GetValue() -= InjectedAmount;
+	}
 	if (InjectedAmount <= 0.0f)
 	{
 		return false;
@@ -886,6 +957,12 @@ bool UVeilstoneSurfaceFlowComponent::TraceSupportSurface(
 	}
 
 	return false;
+}
+
+bool UVeilstoneSurfaceFlowComponent::FindSourceSupportBelow(const FVector& Origin, FHitResult& OutHit) const
+{
+	return FindInitialSourceSupport(Origin, FVector::UpVector, MaximumDropSearchDistance, OutHit)
+		&& !OutHit.bStartPenetrating && OutHit.ImpactNormal.Z > KINDA_SMALL_NUMBER;
 }
 
 bool UVeilstoneSurfaceFlowComponent::FindInitialSourceSupport(

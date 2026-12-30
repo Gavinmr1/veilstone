@@ -147,6 +147,8 @@ private:
 	void RegisterExistingOverlaps();
 	void ApplyFireDamage();
 	void UpdateDamageTimerState();
+	void StartHeatTimer();
+	void HeatOverlappingIce();
 	void EnterWaterSuppressedState(FVector ContactLocation);
 	void ScheduleReignite();
 	void HandleReigniteTimer();
@@ -156,6 +158,7 @@ private:
 	FVector FireDirection = FVector::ZeroVector;
 	TSet<TWeakObjectPtr<AActor>> OverlappingDamageTargets;
 	FTimerHandle DamageTimerHandle;
+	FTimerHandle HeatTimerHandle;
 	FTimerHandle ReigniteTimerHandle;
 	float AccumulatedWaterSuppression = 0.0f;
 	double LastMeaningfulWaterContactTime = -1.0;

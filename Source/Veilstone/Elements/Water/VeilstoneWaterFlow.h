@@ -14,7 +14,7 @@ class UMaterialInterface;
 class USceneComponent;
 class UVeilstoneSurfaceFlowComponent;
 
-/** Portal-owned Water field driven by the reusable surface-flow solver. */
+/** Portal or reaction Water field driven by the reusable surface-flow solver. */
 UCLASS()
 class VEILSTONE_API AVeilstoneWaterFlow : public AActor
 {
@@ -22,6 +22,9 @@ class VEILSTONE_API AVeilstoneWaterFlow : public AActor
 
 public:
 	AVeilstoneWaterFlow();
+
+	/** Start a finite source on the supported surface below a reaction. */
+	void InitializeFromReactionSource(const FVector& Origin, float Width, float Height, double VolumeCm3);
 
 	/** Initializes and starts Water from a captured portal target and aperture. */
 	UFUNCTION(BlueprintCallable, Category="Elements|Water")
@@ -179,6 +182,8 @@ protected:
 
 private:
 	void StartInitializedFlow();
+	void BeginFiniteRetention();
+	void BeginDrain();
 	void InitializeVisualMaterial();
 	void HandleFlowUpdated();
 	void RebuildVisualInstances(bool bForceUpdate = false);
@@ -194,6 +199,7 @@ private:
 	void UnregisterActiveFlow();
 
 	FTimerHandle ForceTimerHandle;
+	FTimerHandle RetentionTimerHandle;
 	FTimerHandle DrainTimerHandle;
 	FVector SourceDirection = FVector::UpVector;
 	uint32 LastRenderedFlowRevision = MAX_uint32;

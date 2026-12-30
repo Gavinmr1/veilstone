@@ -21,6 +21,8 @@
 
 namespace
 {
+constexpr float FiniteWaterRetentionDuration = 4.0f;
+
 struct FWaterForceAccumulator
 {
 	FVector WeightedDirection = FVector::ZeroVector;
@@ -154,6 +156,7 @@ void AVeilstoneWaterFlow::BeginPlay()
 
 void AVeilstoneWaterFlow::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(RetentionTimerHandle);
 	GetWorldTimerManager().ClearTimer(ForceTimerHandle);
 	GetWorldTimerManager().ClearTimer(DrainTimerHandle);
 	UnregisterActiveFlow();
@@ -200,7 +203,52 @@ void AVeilstoneWaterFlow::InitializeFromPortalTarget(
 	StartInitializedFlow();
 }
 
+void AVeilstoneWaterFlow::InitializeFromReactionSource(
+	const FVector& Origin, float Width, float Height, double VolumeCm3)
+{
+	if (bHasStarted || bIsDraining || bHasStopped)
+	{
+		return;
+	}
+
+	FHitResult Support;
+	if (!FMath::IsFinite(VolumeCm3) || VolumeCm3 <= 0.0
+		|| !FMath::IsFinite(Width) || Width <= 0.0f || !FMath::IsFinite(Height) || Height <= 0.0f
+		|| !SurfaceFlowComponent->FindSourceSupportBelow(Origin, Support))
+	{
+		Destroy();
+		return;
+	}
+
+	SourceDirection = Support.ImpactNormal.GetSafeNormal();
+	const FMatrix Basis = FRotationMatrix::MakeFromX(SourceDirection);
+	SetActorLocationAndRotation(Support.ImpactPoint, Basis.Rotator());
+	if (!SurfaceFlowComponent->InitializeSourceArea(Support.ImpactPoint, SourceDirection,
+		Basis.GetUnitAxis(EAxis::Y), Basis.GetUnitAxis(EAxis::Z), Width, Height, this, VolumeCm3))
+	{
+		Destroy();
+		return;
+	}
+
+	StartInitializedFlow();
+}
+
 void AVeilstoneWaterFlow::OnPortalClosed()
+{
+	if (!GetWorldTimerManager().IsTimerActive(RetentionTimerHandle))
+	{
+		BeginDrain();
+	}
+}
+
+void AVeilstoneWaterFlow::BeginFiniteRetention()
+{
+	SurfaceFlowComponent->RetainFiniteMaterial();
+	GetWorldTimerManager().SetTimer(RetentionTimerHandle, this,
+		&AVeilstoneWaterFlow::BeginDrain, FiniteWaterRetentionDuration, false);
+}
+
+void AVeilstoneWaterFlow::BeginDrain()
 {
 	if (!bHasStarted || bIsDraining || bHasStopped)
 	{
@@ -270,6 +318,11 @@ void AVeilstoneWaterFlow::StartInitializedFlow()
 	SurfaceFlowComponent->StartSource();
 	RegisterActiveFlow();
 	StartForceTimer();
+	// Small budgets can be placed entirely during source initialization.
+	if (SurfaceFlowComponent->IsFiniteSourceExhausted())
+	{
+		BeginFiniteRetention();
+	}
 	RebuildVisualInstances(true);
 	OnWaterStarted();
 }
@@ -299,6 +352,11 @@ void AVeilstoneWaterFlow::InitializeVisualMaterial()
 
 void AVeilstoneWaterFlow::HandleFlowUpdated()
 {
+	if (bHasStarted && !bIsDraining && !bHasStopped && SurfaceFlowComponent->IsSourceActive()
+		&& SurfaceFlowComponent->IsFiniteSourceExhausted())
+	{
+		BeginFiniteRetention();
+	}
 	RebuildVisualInstances();
 }
 

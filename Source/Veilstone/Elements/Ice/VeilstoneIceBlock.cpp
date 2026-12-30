@@ -4,6 +4,7 @@
 
 #include "Combat/VeilstoneDamageableTarget.h"
 #include "Components/StaticMeshComponent.h"
+#include "Elements/Water/VeilstoneWaterFlow.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Veilstone.h"
@@ -12,6 +13,7 @@ AVeilstoneIceBlock::AVeilstoneIceBlock()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+	MeltWaterClass = AVeilstoneWaterFlow::StaticClass();
 
 	IceMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("IceMesh"));
 	SetRootComponent(IceMesh);
@@ -28,6 +30,72 @@ AVeilstoneIceBlock::AVeilstoneIceBlock()
 void AVeilstoneIceBlock::BeginPlay()
 {
 	Super::BeginPlay();
+}
+
+void AVeilstoneIceBlock::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	GetWorldTimerManager().ClearTimer(CleanupTimerHandle);
+	Super::EndPlay(EndPlayReason);
+}
+
+void AVeilstoneIceBlock::ApplyFireContact(const FVector& ContactLocation, float Duration)
+{
+	if (MeltState == EVeilstoneIceMeltState::Melted || ContactLocation.ContainsNaN()
+		|| !FMath::IsFinite(Duration) || Duration <= 0.0f
+		|| !FMath::IsFinite(FireMeltRate) || FireMeltRate <= 0.0f
+		|| !FMath::IsFinite(MeltThreshold) || MeltThreshold <= 0.0f)
+	{
+		return;
+	}
+
+	// Partial melting persists between Fire contacts, including across portal release.
+	MeltProgress = FMath::Min(MeltThreshold, MeltProgress + FireMeltRate * Duration);
+	if (MeltState == EVeilstoneIceMeltState::Solid)
+	{
+		MeltState = EVeilstoneIceMeltState::Melting;
+		OnIceMeltingStarted(ContactLocation);
+	}
+	if (IsValid(this) && MeltState == EVeilstoneIceMeltState::Melting && MeltProgress >= MeltThreshold)
+	{
+		CompleteMelt(ContactLocation);
+	}
+}
+
+void AVeilstoneIceBlock::CompleteMelt(const FVector& ContactLocation)
+{
+	// Commit the terminal state before collision changes or presentation can invoke callbacks.
+	MeltState = EVeilstoneIceMeltState::Melted;
+	bIsGrowing = false;
+	bEnableImpactDamage = false;
+	LastDamageTimeByActor.Reset();
+	SetActorTickEnabled(false);
+	GetWorldTimerManager().ClearTimer(CleanupTimerHandle);
+
+	const double VolumeCm3 = static_cast<double>(IceWidth) * IceHeight * CurrentLength;
+	IceMesh->SetNotifyRigidBodyCollision(false);
+	IceMesh->SetSimulatePhysics(false);
+	IceMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	if (!IsValid(this))
+	{
+		return;
+	}
+	SetActorHiddenInGame(true);
+
+	UClass* WaterClass = MeltWaterClass ? MeltWaterClass.Get() : AVeilstoneWaterFlow::StaticClass();
+	AVeilstoneWaterFlow* Water = GetWorld()->SpawnActor<AVeilstoneWaterFlow>(
+		WaterClass, ContactLocation, FRotator::ZeroRotator);
+	if (IsValid(Water))
+	{
+		Water->InitializeFromReactionSource(ContactLocation, IceWidth, IceHeight, VolumeCm3);
+	}
+	if (IsValid(this))
+	{
+		OnIceMelted(ContactLocation);
+	}
+	if (IsValid(this))
+	{
+		Destroy();
+	}
 }
 
 void AVeilstoneIceBlock::Tick(float DeltaSeconds)
@@ -53,7 +121,7 @@ void AVeilstoneIceBlock::Tick(float DeltaSeconds)
 
 void AVeilstoneIceBlock::InitializeFromPortalTarget(const FVeilstonePortalTarget& Target)
 {
-	if (!Target.bIsValid)
+	if (!Target.bIsValid || MeltState == EVeilstoneIceMeltState::Melted)
 	{
 		return;
 	}
@@ -110,7 +178,7 @@ void AVeilstoneIceBlock::SetPortalDimensions(float Width, float Height)
 
 void AVeilstoneIceBlock::OnPortalClosed()
 {
-	if (bHasBeenReleased)
+	if (bHasBeenReleased || MeltState == EVeilstoneIceMeltState::Melted)
 	{
 		return;
 	}
@@ -211,13 +279,13 @@ void AVeilstoneIceBlock::UpdateGrowthGeometry(float Length)
 		return;
 	}
 
-	const float ClampedLength = FMath::Clamp(Length, 0.0f, ResolvedFinalLength);
+	CurrentLength = FMath::Clamp(Length, 0.0f, ResolvedFinalLength);
 	constexpr float MinimumRenderedLength = 0.1f;
 	SetActorScale3D(FVector(
-		FMath::Max(ClampedLength, MinimumRenderedLength) / MeshSize.X,
+		FMath::Max(CurrentLength, MinimumRenderedLength) / MeshSize.X,
 		FMath::Max(0.0f, IceWidth) / MeshSize.Y,
 		FMath::Max(0.0f, IceHeight) / MeshSize.Z));
-	SetActorLocation(PortalLocation + PortalSurfaceNormal * (ClampedLength * 0.5f));
+	SetActorLocation(PortalLocation + PortalSurfaceNormal * (CurrentLength * 0.5f));
 }
 
 void AVeilstoneIceBlock::CompleteGrowth()
@@ -244,7 +312,8 @@ void AVeilstoneIceBlock::HandleIceMeshHit(
 	FVector NormalImpulse,
 	const FHitResult& Hit)
 {
-	if (!bHasBeenReleased || bCleanupStarted || !OtherActor || !OtherComponent || OtherActor == this)
+	if (MeltState == EVeilstoneIceMeltState::Melted
+		|| !bHasBeenReleased || bCleanupStarted || !OtherActor || !OtherComponent || OtherActor == this)
 	{
 		return;
 	}
@@ -328,6 +397,10 @@ void AVeilstoneIceBlock::HandleIceMeshHit(
 							FinalDamage,
 							bApplyCrushBonus && CrushMultiplier > 1.0f ? TEXT("true") : TEXT("false"));
 						DamageableTarget->ApplyVeilstoneDamage(FinalDamage, this);
+						if (!IsValid(this) || MeltState == EVeilstoneIceMeltState::Melted || !IsValid(DamageableTarget))
+						{
+							return;
+						}
 						OnIceImpactDamage(
 							DamageableTarget,
 							BaseDamage,
@@ -340,7 +413,8 @@ void AVeilstoneIceBlock::HandleIceMeshHit(
 	}
 
 	constexpr float GroundImpactNormalThreshold = 0.5f;
-	if (OtherComponent->GetCollisionResponseToComponent(IceMesh) != ECR_Block
+	if (!IsValid(this) || MeltState == EVeilstoneIceMeltState::Melted || !IsValid(OtherComponent)
+		|| OtherComponent->GetCollisionResponseToComponent(IceMesh) != ECR_Block
 		|| Hit.ImpactNormal.Z < GroundImpactNormalThreshold
 		|| NormalImpulse.IsNearlyZero())
 	{

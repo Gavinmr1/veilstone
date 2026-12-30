@@ -30,7 +30,7 @@ public:
 		float InSourceWidth,
 		AActor* InSourceActorToIgnore);
 
-	/** Finds and samples a two-dimensional source aperture using explicit surface-tangent axes. */
+	/** A supplied volume replaces continuous injection with a finite material budget. */
 	bool InitializeSourceArea(
 		FVector WorldLocation,
 		FVector WorldSurfaceNormal,
@@ -38,11 +38,15 @@ public:
 		FVector SourceHeightAxis,
 		float InSourceWidth,
 		float InSourceHeight,
-		AActor* InSourceActorToIgnore);
+		AActor* InSourceActorToIgnore,
+		TOptional<double> VolumeCm3 = {});
 
 	/** Begins fixed-step material injection and simulation. */
 	UFUNCTION(BlueprintCallable, Category="Elements|Surface Flow")
 	void StartSource();
+
+	/** Keep transferring an exhausted finite field until its owner calls StopSource. */
+	void RetainFiniteMaterial();
 
 	/** Stops injection while allowing the existing finite material to settle briefly. */
 	UFUNCTION(BlueprintCallable, Category="Elements|Surface Flow")
@@ -68,7 +72,11 @@ public:
 
 	const TArray<FVeilstoneSurfaceFlowCell>& GetFlowCells() const { return FlowCells; }
 	bool IsSourceActive() const { return bSourceActive; }
+	bool IsFiniteSourceExhausted() const { return RemainingMaterial.IsSet() && RemainingMaterial.GetValue() <= 0.f; }
 	float GetGridSize() const { return FMath::Max(10.0f, GridSize); }
+
+	/** Resolve an elevated source using the same support rules and drop budget as surface flow. */
+	bool FindSourceSupportBelow(const FVector& Origin, FHitResult& OutHit) const;
 	uint32 GetFlowRevision() const { return FlowRevision; }
 	FOnVeilstoneSurfaceFlowUpdated& OnFlowUpdated() { return FlowUpdatedDelegate; }
 
@@ -177,6 +185,7 @@ private:
 	TArray<FVeilstoneSurfaceFlowCell> FlowCells;
 	TMap<FIntVector, int32> CellIndexByKey;
 	TArray<FIntVector> SourceCellKeys;
+	TOptional<float> RemainingMaterial;
 	TWeakObjectPtr<AActor> SourceActorToIgnore;
 	FOnVeilstoneSurfaceFlowUpdated FlowUpdatedDelegate;
 	FTimerHandle SimulationTimerHandle;
@@ -189,4 +198,5 @@ private:
 	uint32 FlowRevision = 0;
 	bool bSourceInitialized = false;
 	bool bSourceActive = false;
+	bool bRetainingMaterial = false;
 };
