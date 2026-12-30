@@ -11,6 +11,15 @@ class AActor;
 class AVeilstonePortalPreview;
 struct FHitResult;
 
+UENUM(BlueprintType)
+enum class EVeilstoneApertureResult : uint8
+{
+	Unresolved,
+	Clear,
+	Adjusted,
+	Blocked
+};
+
 USTRUCT(BlueprintType)
 struct FVeilstonePortalTarget
 {
@@ -18,6 +27,10 @@ struct FVeilstonePortalTarget
 
 	UPROPERTY(BlueprintReadOnly, Category="Portal Target")
 	bool bIsValid = false;
+
+	/** A valid surface can still be unsuitable for a rigid extrusion. */
+	UPROPERTY(BlueprintReadOnly, Category="Portal Target")
+	EVeilstoneApertureResult ApertureResult = EVeilstoneApertureResult::Unresolved;
 
 	UPROPERTY(BlueprintReadOnly, Category="Portal Target")
 	FVector Location = FVector::ZeroVector;
@@ -56,6 +69,7 @@ public:
 
 private:
 	bool ResolvePortalTargetFromHit(const FHitResult& HitResult, FVeilstonePortalTarget& OutTarget) const;
+	EVeilstoneApertureResult ResolveAperture(const FHitResult& Surface, FVeilstonePortalTarget& Target) const;
 
 	/** Maximum distance to search for a portal surface. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Targeting", meta=(AllowPrivateAccess="true", ClampMin="0.0", Units="cm"))
@@ -64,6 +78,13 @@ private:
 	/** Distance to move the target away from the hit surface. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Targeting", meta=(AllowPrivateAccess="true", Units="cm"))
 	float SurfaceOffset = 2.0f;
+
+	/** Maximum extra normal displacement for local surface relief. */
+	UPROPERTY(EditAnywhere, Category="Portal|Targeting", meta=(ClampMin="0", ClampMax="20", Units="cm"))
+	float MaxApertureAdjustment = 20.0f;
+
+	UPROPERTY(EditAnywhere, Category="Portal|Targeting", meta=(ClampMin="0", ClampMax="5", Units="cm"))
+	float ApertureClearanceMargin = 2.0f;
 
 	/** Allow a downward floor trace when a downward camera trace cannot find a practical self-lift target. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Portal|Self Lift", meta=(AllowPrivateAccess="true"))

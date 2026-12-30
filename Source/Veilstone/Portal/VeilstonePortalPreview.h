@@ -36,6 +36,8 @@ class VEILSTONE_API AVeilstonePortalPreview : public AActor
 public:
 	AVeilstonePortalPreview();
 
+	FVector2D GetApertureSize() const { return FVector2D(PortalWidth, PortalHeight); }
+
 	/** Positions the preview and captures the element selected for this cast. */
 	UFUNCTION(BlueprintCallable, Category="Portal|Preview")
 	void InitializeFromTarget(const FVeilstonePortalTarget& Target, EVeilstoneElement Element);

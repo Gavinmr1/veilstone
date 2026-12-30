@@ -91,7 +91,8 @@ void AVeilstonePortalPreview::InitializeFromTarget(
 AVeilstoneIceBlock* AVeilstonePortalPreview::SpawnIceBlock()
 {
 	UWorld* World = GetWorld();
-	if (!StoredPortalTarget.bIsValid || !IceBlockClass || !World)
+	if (!StoredPortalTarget.bIsValid || StoredPortalTarget.ApertureResult == EVeilstoneApertureResult::Blocked
+		|| !IceBlockClass || !World)
 	{
 		return nullptr;
 	}
@@ -112,7 +113,7 @@ AVeilstoneIceBlock* AVeilstonePortalPreview::SpawnIceBlock()
 		IceBlock->InitializeFromPortalTarget(StoredPortalTarget);
 	}
 
-	return IceBlock;
+	return IsValid(IceBlock) ? IceBlock : nullptr;
 }
 
 AVeilstoneWindVolume* AVeilstonePortalPreview::SpawnWindVolume()

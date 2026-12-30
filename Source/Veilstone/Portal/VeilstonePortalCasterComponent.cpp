@@ -4,6 +4,7 @@
 
 #include "Components/PrimitiveComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Elements/Ice/VeilstoneIceBlock.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
@@ -56,6 +57,7 @@ bool UVeilstonePortalCasterComponent::FindPortalTarget(FVeilstonePortalTarget& O
 	{
 		OutTarget = PrimaryTarget;
 	}
+	FHitResult Surface = PrimaryHit;
 
 	constexpr float PracticalFloorNormalThreshold = 0.75f;
 	const bool bPrimaryIsPracticalFloor = bHasPrimaryTarget
@@ -85,6 +87,7 @@ bool UVeilstonePortalCasterComponent::FindPortalTarget(FVeilstonePortalTarget& O
 			if (ResolvePortalTargetFromHit(FallbackHit, FallbackTarget))
 			{
 				OutTarget = FallbackTarget;
+				Surface = FallbackHit;
 			}
 		}
 	}
@@ -93,6 +96,8 @@ bool UVeilstonePortalCasterComponent::FindPortalTarget(FVeilstonePortalTarget& O
 	{
 		return false;
 	}
+
+	OutTarget.ApertureResult = ResolveAperture(Surface, OutTarget);
 
 	if (bDrawDebugTarget)
 	{
@@ -164,12 +169,138 @@ bool UVeilstonePortalCasterComponent::ResolvePortalTargetFromHit(
 	return true;
 }
 
+EVeilstoneApertureResult UVeilstonePortalCasterComponent::ResolveAperture(
+	const FHitResult& Surface, FVeilstonePortalTarget& Target) const
+{
+	using EResult = EVeilstoneApertureResult;
+	const AVeilstonePortalPreview* Defaults = PortalPreviewClass.GetDefaultObject();
+	if (!Defaults || !Surface.GetComponent() || Surface.bStartPenetrating)
+	{
+		return EResult::Blocked;
+	}
+
+	const FVector2D Size = Defaults->GetApertureSize();
+	if (Size.X <= 0.0 || Size.Y <= 0.0)
+	{
+		return EResult::Blocked;
+	}
+
+	const UWorld* World = GetWorld();
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(PortalAperture), false, GetOwner());
+	const FVector Normal = Target.SurfaceNormal;
+	const FQuat Orientation = Target.Rotation.Quaternion();
+	const FVector Extent = AVeilstoneIceBlock::GetSweepExtent(Size);
+	const FCollisionShape Face = FCollisionShape::MakeBox(Extent);
+	const FVector Base = Target.Location + Normal * Extent.X;
+	const auto Sweep = [&](FHitResult& Hit, double From, double To)
+	{
+		return World->SweepSingleByChannel(Hit, Base + Normal * From, Base + Normal * To,
+			Orientation, ECC_Visibility, Face, Params);
+	};
+
+	// Flat placements need only one short sweep. Never step over an obstacle ahead of the face.
+	FHitResult Initial;
+	if (!Sweep(Initial, 0.0, 1.0))
+	{
+		return EResult::Clear;
+	}
+	const auto IsSource = [&Surface](const FHitResult& Hit)
+	{
+		return Hit.GetComponent() == Surface.GetComponent() && Hit.Item == Surface.Item;
+	};
+	const double Limit = FMath::Clamp(MaxApertureAdjustment, 0.0f, 20.0f);
+	if (!Initial.bStartPenetrating || !IsSource(Initial) || Limit <= 0.0)
+	{
+		return EResult::Blocked;
+	}
+
+	// Estimate relief in the opening's local plane. Missing samples at an edge are fine.
+	const double Margin = FMath::Clamp(ApertureClearanceMargin, 0.0f, 5.0f);
+	double Relief = 0.0;
+	for (int32 Y = -1; Y <= 1; ++Y)
+	{
+		for (int32 Z = -1; Z <= 1; ++Z)
+		{
+			const FVector Point = Target.Location + Orientation.RotateVector(FVector(0, Y * Extent.Y, Z * Extent.Z));
+			FHitResult Sample;
+			if (World->LineTraceSingleByChannel(Sample, Point + Normal * Limit, Point - Normal * SurfaceOffset,
+				ECC_Visibility, Params) && IsSource(Sample))
+			{
+				Relief = FMath::Max(Relief, FVector::DotProduct(Sample.ImpactPoint - Point, Normal));
+			}
+		}
+	}
+
+	// Use Ice's outward direction throughout. Back-facing triangle sweeps can disagree
+	// with an outward cast on a two-sided mesh. Never advance past a new contact.
+	double Low = 0.0;
+	double High = FMath::Min(Relief + Margin, Limit);
+	if (High <= 0.0)
+	{
+		High = Limit;
+	}
+	for (int32 Attempt = 0; Attempt < 2; ++Attempt)
+	{
+		FHitResult Probe;
+		if (!Sweep(Probe, High, High + 1.0))
+		{
+			break;
+		}
+		if (!Probe.bStartPenetrating || !IsSource(Probe) || High >= Limit)
+		{
+			return EResult::Blocked;
+		}
+		Low = High;
+		High = Limit;
+	}
+
+	// Refine the first clear plane to within 0.32 cm at the largest allowed range.
+	for (int32 Step = 0; Step < 6; ++Step)
+	{
+		const double Mid = (Low + High) * 0.5;
+		FHitResult Probe;
+		if (!Sweep(Probe, Mid, Mid + 1.0))
+		{
+			High = Mid;
+		}
+		else if (Probe.bStartPenetrating && IsSource(Probe))
+		{
+			Low = Mid;
+		}
+		else
+		{
+			return EResult::Blocked;
+		}
+	}
+
+	const double Adjustment = High + Margin;
+	FHitResult Final;
+	if (Adjustment <= 0.0 || Adjustment > Limit || Sweep(Final, Adjustment, Adjustment + 1.0))
+	{
+		return EResult::Blocked;
+	}
+
+	// Inspect all starting overlaps as well as the first new blocking contact.
+	TArray<FHitResult> Path;
+	World->SweepMultiByChannel(Path, Base, Base + Normal * Adjustment, Orientation, ECC_Visibility, Face, Params);
+	for (const FHitResult& Hit : Path)
+	{
+		if (Hit.bBlockingHit && (!Hit.bStartPenetrating || !IsSource(Hit)))
+		{
+			return EResult::Blocked;
+		}
+	}
+	Target.Location += Normal * Adjustment;
+	return EResult::Adjusted;
+}
+
 AVeilstonePortalPreview* UVeilstonePortalCasterComponent::SpawnPortalPreview(
 	const FVeilstonePortalTarget& Target,
 	const EVeilstoneElement Element)
 {
 	UWorld* World = GetWorld();
-	if (!Target.bIsValid || !PortalPreviewClass || !World)
+	if (!Target.bIsValid || !PortalPreviewClass || !World
+		|| (Element == EVeilstoneElement::Ice && Target.ApertureResult == EVeilstoneApertureResult::Blocked))
 	{
 		return nullptr;
 	}

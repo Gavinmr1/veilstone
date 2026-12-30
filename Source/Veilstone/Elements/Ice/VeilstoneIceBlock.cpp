@@ -145,6 +145,12 @@ void AVeilstoneIceBlock::InitializeFromPortalTarget(const FVeilstonePortalTarget
 	SetActorLocationAndRotation(PortalLocation, Target.Rotation);
 
 	ResolvedFinalLength = ResolveMaximumLength(Target);
+	// A moving blocker can enter after targeting but before the element spawns.
+	if (ResolvedFinalLength < 1.0f)
+	{
+		Destroy();
+		return;
+	}
 	UpdateGrowthGeometry(0.0f);
 	if (!bGrowthStartedEventFired)
 	{
@@ -231,10 +237,7 @@ float AVeilstoneIceBlock::ResolveMaximumLength(const FVeilstonePortalTarget& Tar
 	const float TraceHalfThickness = FMath::Min(1.0f, ClampedMaxLength * 0.5f);
 	const FVector TraceStart = PortalLocation + PortalSurfaceNormal * TraceHalfThickness;
 	const FVector TraceEnd = PortalLocation + PortalSurfaceNormal * (ClampedMaxLength - TraceHalfThickness);
-	const FVector TraceHalfExtents(
-		TraceHalfThickness,
-		FMath::Max(0.5f, IceWidth * 0.5f),
-		FMath::Max(0.5f, IceHeight * 0.5f));
+	const FVector TraceHalfExtents = GetSweepExtent(FVector2D(IceWidth, IceHeight), TraceHalfThickness);
 
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IceObstacleSweep), false);
 	QueryParams.AddIgnoredActor(this);
@@ -261,6 +264,10 @@ float AVeilstoneIceBlock::ResolveMaximumLength(const FVeilstonePortalTarget& Tar
 		return ClampedMaxLength;
 	}
 
+	if (HitResult.bStartPenetrating)
+	{
+		return 0.0f;
+	}
 	const float ContactLength = HitResult.Distance + TraceHalfThickness * 2.0f;
 	return FMath::Clamp(ContactLength - FMath::Max(0.0f, ObstacleClearance), 0.0f, ClampedMaxLength);
 }

@@ -39,6 +39,12 @@ class VEILSTONE_API AVeilstoneIceBlock : public AActor
 public:
 	AVeilstoneIceBlock();
 
+	/** Same local-X leading face for placement and the final obstacle sweep. */
+	static FVector GetSweepExtent(const FVector2D& Aperture, float HalfThickness = 1.0f)
+	{
+		return FVector(HalfThickness, FMath::Max(0.5, Aperture.X * 0.5), FMath::Max(0.5, Aperture.Y * 0.5));
+	}
+
 	/** One full-strength step of confirmed Fire volume overlap. */
 	void ApplyFireContact(const FVector& ContactLocation, float Duration);
 
