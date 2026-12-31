@@ -27,6 +27,9 @@ public:
 	void OnCrystalCollected(AVeilstoneCharacter* Character);
 
 protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
 	TObjectPtr<USceneComponent> SceneRoot;
 
@@ -40,6 +43,9 @@ protected:
 	EVeilstoneElement Element = EVeilstoneElement::Wind;
 
 private:
+	FTransform RestPose;
+	float HoverTime = 0;
+
 	UFUNCTION()
 	void HandlePickupBeginOverlap(
 		UPrimitiveComponent* OverlappedComponent,

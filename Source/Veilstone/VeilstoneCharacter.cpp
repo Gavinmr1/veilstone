@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VeilstoneCharacter.h"
+#include "VeilstoneStaffPresentation.h"
+#include "VeilstoneViewMesh.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -18,7 +20,7 @@ AVeilstoneCharacter::AVeilstoneCharacter()
 	GetCapsuleComponent()->InitCapsuleSize(55.f, 96.0f);
 	
 	// Create the first person mesh that will be viewed only by this character's owner
-	FirstPersonMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("First Person Mesh"));
+	FirstPersonMesh = CreateDefaultSubobject<UVeilstoneViewMesh>(TEXT("First Person Mesh"));
 
 	FirstPersonMesh->SetupAttachment(GetMesh());
 	FirstPersonMesh->SetOnlyOwnerSee(true);
@@ -36,6 +38,7 @@ AVeilstoneCharacter::AVeilstoneCharacter()
 	FirstPersonCameraComponent->FirstPersonScale = 0.6f;
 
 	PortalCasterComponent = CreateDefaultSubobject<UVeilstonePortalCasterComponent>(TEXT("PortalCasterComponent"));
+	StaffPresentation = CreateDefaultSubobject<UVeilstoneStaffPresentation>(TEXT("StaffPresentation"));
 
 	// configure the character comps
 	GetMesh()->SetOwnerNoSee(true);
@@ -134,13 +137,13 @@ void AVeilstoneCharacter::CastPortal()
 	FVeilstonePortalTarget Target;
 	if (!PortalCasterComponent->FindPortalTarget(Target) || !Target.bIsValid)
 	{
+		StaffPresentation->Cue(EStaffCue::Rejected);
 		return;
 	}
 
-	if (AVeilstonePortalPreview* Preview = PortalCasterComponent->SpawnPortalPreview(Target, SelectedElement))
-	{
-		Preview->SpawnSelectedElement();
-	}
+	AVeilstonePortalPreview* Preview = PortalCasterComponent->SpawnPortalPreview(Target, SelectedElement);
+	const bool bSpawned = Preview && Preview->SpawnSelectedElement();
+	StaffPresentation->Cue(bSpawned ? EStaffCue::Cast : EStaffCue::Rejected);
 
 	UE_LOG(
 		LogVeilstone,
@@ -160,6 +163,7 @@ void AVeilstoneCharacter::SelectElement(const EVeilstoneElement NewElement)
 
 	SelectedElement = NewElement;
 	OnSelectedElementChanged(SelectedElement);
+	StaffPresentation->Cue(EStaffCue::Switch);
 }
 
 bool AVeilstoneCharacter::IsElementUnlocked(const EVeilstoneElement Element) const
@@ -176,6 +180,7 @@ bool AVeilstoneCharacter::UnlockElement(const EVeilstoneElement Element)
 
 	UnlockedElements.Add(Element);
 	OnElementUnlocked(Element);
+	StaffPresentation->Cue(EStaffCue::Collect);
 	return true;
 }
 

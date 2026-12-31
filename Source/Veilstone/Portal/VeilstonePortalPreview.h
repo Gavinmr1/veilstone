@@ -64,7 +64,7 @@ public:
 
 	/** Spawns the elemental output captured when this portal was initialized. */
 	UFUNCTION(BlueprintCallable, Category="Elements")
-	void SpawnSelectedElement();
+	bool SpawnSelectedElement();
 
 	/** Ends portal support for the current output and destroys the portal. */
 	UFUNCTION(BlueprintCallable, Category="Portal|Lifecycle")

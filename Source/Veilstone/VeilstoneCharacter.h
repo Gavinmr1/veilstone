@@ -25,6 +25,9 @@ class AVeilstoneCharacter : public ACharacter
 {
 	GENERATED_BODY()
 
+	UPROPERTY(VisibleAnywhere, Category="Presentation")
+	TObjectPtr<class UVeilstoneStaffPresentation> StaffPresentation;
+
 	/** Pawn mesh: first person view (arms; seen only by self) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	USkeletalMeshComponent* FirstPersonMesh;

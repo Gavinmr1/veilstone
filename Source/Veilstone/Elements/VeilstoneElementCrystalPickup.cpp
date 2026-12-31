@@ -9,7 +9,8 @@
 
 AVeilstoneElementCrystalPickup::AVeilstoneElementCrystalPickup()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bAllowTickOnDedicatedServer = false;
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
@@ -32,6 +33,25 @@ AVeilstoneElementCrystalPickup::AVeilstoneElementCrystalPickup()
 	PickupSphere->OnComponentBeginOverlap.AddDynamic(
 		this,
 		&AVeilstoneElementCrystalPickup::HandlePickupBeginOverlap);
+}
+
+void AVeilstoneElementCrystalPickup::BeginPlay()
+{
+	Super::BeginPlay();
+	RestPose = CrystalMesh->GetRelativeTransform();
+	HoverTime = GetActorLocation().X * .01f;
+}
+
+void AVeilstoneElementCrystalPickup::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	HoverTime += DeltaSeconds;
+	if (CrystalMesh->WasRecentlyRendered(.25f))
+	{
+		const FVector Bob(0, 0, 3.f * FMath::Sin(1.7f * HoverTime));
+		const FQuat Spin(FVector::UpVector, .42f * HoverTime);
+		CrystalMesh->SetRelativeLocationAndRotation(RestPose.GetLocation() + Bob, Spin * RestPose.GetRotation());
+	}
 }
 
 void AVeilstoneElementCrystalPickup::HandlePickupBeginOverlap(

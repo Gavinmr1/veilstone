@@ -220,30 +220,25 @@ AVeilstoneWaterFlow* AVeilstonePortalPreview::SpawnWaterFlow()
 	return Water;
 }
 
-void AVeilstonePortalPreview::SpawnSelectedElement()
+bool AVeilstonePortalPreview::SpawnSelectedElement()
 {
 	switch (PortalElement)
 	{
 	case EVeilstoneElement::Water:
-		SpawnWaterFlow();
-		break;
+		return IsValid(SpawnWaterFlow());
 
 	case EVeilstoneElement::Magma:
-		SpawnMagmaFlow();
-		break;
+		return IsValid(SpawnMagmaFlow());
 
 	case EVeilstoneElement::Fire:
-		SpawnFireVolume();
-		break;
+		return IsValid(SpawnFireVolume());
 
 	case EVeilstoneElement::Wind:
-		SpawnWindVolume();
-		break;
+		return IsValid(SpawnWindVolume());
 
 	case EVeilstoneElement::Ice:
 	default:
-		SpawnIceBlock();
-		break;
+		return IsValid(SpawnIceBlock());
 	}
 }
 
